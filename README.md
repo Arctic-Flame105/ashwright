@@ -1,0 +1,91 @@
+# Ashwright
+
+A die–learn–repeat action roguelite for the browser (touch-first). You are an ember wearing a hull of scrap; when it breaks you drift home to the forge, and whatever you smelted into the ledger stays there.
+
+**Slice 0.1** — one stratum (The Slagfields), one elite, the full meta loop, and the "in-between" suite. No build step, no dependencies, no assets: open `index.html` or serve the folder.
+
+## The loop
+
+```
+Forge (walk around: Lift, Anvil, Ledger, Quench, Ember-Sight)
+  → Lift → Descend
+  → Ashwalk "The Threshold": heal, pick 1 of 3 Masks
+  → The Slagfields: 6 assembled rooms (start, combat ×3, elite, exit) + a chest room
+  → Ashwalk "The Ashwalk": bank cinders, deliver the carried blueprint,
+       vaults (Swift = under 2:30, Unbroken = no hits), Whetstone, Mask Rack
+  → Return to the Forge, spend cinders at the Anvil
+  (or die anywhere → ember goes home → recap → "Drill it in the Quench")
+```
+
+### What survives death
+
+| Thing | Survives? |
+|---|---|
+| Cinders (currency) | Only if banked at an Ashwalk |
+| Carried blueprint | Only if delivered to an Ashwalk (then it waits at the Anvil until smelted) |
+| Smelted blueprints → gear/masks in the pool | Yes |
+| Ledger (enemy knowledge, kills, deaths, which attacks you have *seen*) | Yes |
+| Quench (drill any enemy you have killed) | Yes |
+| Masks, weapons, sparks, whetstone tempers, health | No — run only |
+
+### Enemies and the shared tell vocabulary
+
+Every enemy telegraphs with the same language, so learning one teaches you all:
+
+- **white glint / sweep arc** — a melee swing is coming
+- **amber orb** — a ranged shot is coming
+- **ground ring / lane** — where the area blow or dash will land
+- at the peak of the wind-up every tell flashes **red**: the hit is live
+
+| Enemy | Attacks | Note |
+|---|---|---|
+| Scrapwalker | Heave, Low Sweep | never interrupts its own wind-up |
+| Slagspitter | Spit (2 orbs) | keeps its distance |
+| Cinder Hound | Lunge | pauses, then crosses the lane |
+| The Ironbound (elite) | Slam (ring, 122px), Double Cleave, Charge | poise — cannot be staggered; drops a guaranteed blueprint + 4 cinders |
+
+### Build layer (0.1)
+
+2 weapons max (tap the weapon chip to swap), 1 skill, up to 3 Masks. Masks are rules, not numbers:
+Cinder Trail, Gleaner, Slagskin (starters) · Afterburn, Long Arm, Feast, Quick Bellows (blueprints).
+
+Blueprints (7): Hook + Hatchet (weapons), Kiln Toss (skill), Afterburn / Long Arm / Feast / Quick Bellows (masks).
+
+## Controls
+
+- **Touch**: left thumb = dynamic stick (push up to hop, pull down to drop through a platform). Right thumb = STRIKE (hold to repeat), ROLL (i-frames), SKILL.
+- **Keyboard**: A/D move, W or Space jump, S drop, J strike, K roll, L skill, E/Enter use station, Q swap weapon, Esc menu.
+- In the forge, walk to a station and tap it (or press STRIKE).
+
+Landscape only; portrait shows a "turn your phone sideways" card.
+
+## Files
+
+| File | What's in it |
+|---|---|
+| `index.html`, `style.css` | canvas + DOM HUD/sheets/touch controls |
+| `js/core.js` | seeded RNG, save/load, palette-free utilities, synthesised SFX (WebAudio, off by default), input state |
+| `js/data.js` | **all balance and content**: weapons, skills, masks, blueprints, enemies + attacks, room tiles (24×10 ASCII), station text |
+| `js/gen.js` | per-stratum plan → picks hand-made room tiles for each purpose → assigns enemy types to anchors |
+| `js/game.js` | player state machine (attack/roll/skill, input buffer), collisions, enemies, projectiles, pickups, fire, rooms, forge, quench, drawing |
+| `js/ui.js` | touch stick + buttons, keyboard, HUD, every sheet (stations, Ashwalk entry/exit, chest, recap, menu, intro) |
+
+### Editing content
+
+- **Rooms**: ASCII rows in `js/data.js` (`tiles`). `#` solid, `=` one-way platform, `p` player start, `e` enemy anchor, `E` elite anchor, `c` chest, `x` exit. 24 cols × 10 rows, rows 8–9 are ground. Keep the 10-row / 24-wide shape; `padEnd` fills trailing dots.
+- **Numbers**: enemy HP/speeds/damage live in `js/data.js` → `enemies`. Cinder/spark drop rates are per enemy. Vault pay and the Swift bell are `VAULT_CINDERS` and `SWIFT_BELL`.
+- **Save**: `localStorage['ashwright_save_v1']`. Menu → Reset all progress wipes it.
+
+## Roadmap after 0.1
+
+1. **0.2 — Hull-swap + Kiln.** Kill prompt on an elite's last 15% HP: jump your ember into its hull and wear its moveset until it breaks. Second permanent sink at the Kiln (gear quality odds) + Heat 0–5 earned by beating the final boss at your current max.
+2. **0.3 — A second stratum and a real boss**, route branches on a fixed world graph, the Lift descending only as deep as you have been.
+3. **0.4 — Runes**: permanent traversal gates (cracked walls, a lift hook) that open branch rooms, plus the Map Table.
+4. Tuning passes on the 0.1 combat feel before any new content: it is the thing worth being precious about.
+
+## Handoff notes
+
+- No build step, no deps. `python3 -m http.server` in the repo root, or GitHub Pages from `main`.
+- Audio is synthesised in `core.js` (`AW.sfx(name)`); it is off until the player turns it on in the menu.
+- `G.paused` freezes the sim while a sheet is open. `AW.In.endFrame()` clears one-frame presses at the end of every rAF frame — do not call `G.step` outside the loop without it (see the test helpers used during 0.1 bring-up).
+- Enemy wind-up → active → recover is driven by `beginAttack` / `beginStrike` / `strikeTick` in `game.js`; adding an attack = add it to `data.js` and give it a `tell` (`glint` | `orb` | `ring`), then handle its strike in `strikeTick` if it needs something new.

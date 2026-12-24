@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0d0a09">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Ashwright</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="cv" aria-label="Ashwright game"></canvas>
+
+  <!-- in-run HUD -->
+  <div id="hud" class="hide">
+    <div class="hud-left">
+      <div id="hpbar"><div id="hpfill"></div><span id="hptext">100</span></div>
+      <div id="hud-status"></div>
+    </div>
+    <div class="hud-mid">
+      <span id="hud-room">THE SLAGFIELDS</span>
+      <span id="hud-time">0:00</span>
+    </div>
+    <div class="hud-right">
+      <span id="hud-cinders" class="pill" title="cinders carried">Cinders <b>0</b></span>
+      <span id="hud-sparks" class="pill" title="sparks">Sparks <b>0</b></span>
+      <button id="btnMenu" class="icon-btn" aria-label="menu">☰</button>
+    </div>
+    <div id="hud-bp" class="hide"><span>Blueprint</span><b id="hud-bp-name"></b></div>
+  </div>
+
+  <!-- forge hint -->
+  <div id="forgehint" class="hide">Walk to a station &mdash; tap it or press STRIKE</div>
+
+  <!-- touch controls -->
+  <div id="touch" class="hide">
+    <div id="stickzone"></div>
+    <div id="stick" class="hide"><div id="sticknub"></div></div>
+    <div id="btns">
+      <button id="btnAttack" class="tbtn"><span>STRIKE</span></button>
+      <button id="btnRoll" class="tbtn small"><span>ROLL</span></button>
+      <button id="btnSkill" class="tbtn small"><span id="skillLabel">SKILL</span><i id="skillcd"></i></button>
+    </div>
+  </div>
+
+  <!-- generic sheet -->
+  <div id="sheet" class="hide"><div class="sheet-inner"><div id="sheetBody"></div></div></div>
+
+  <div id="toast" class="hide"></div>
+  <div id="rotate" class="hide"><div>Turn your phone sideways</div><small>Ashwright is a landscape game.</small></div>
+</div>
+
+<script src="js/core.js"></script>
+<script src="js/data.js"></script>
+<script src="js/gen.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
