@@ -14,6 +14,7 @@ Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not ye
 - [x] The world, not menus: forge wall rack of every item you keep, coal heap = cinders, blueprint paper on the anvil + hammer smelt, masks lifted off plinths, vaults/chest/shrine rewards as physical floor pickups taken with STRIKE, lift ride, carried blueprint visible on the hero
 - [x] Combat: 8 weapons (2 slots, tap the weapon chip to swap), 6 skills (starting weapon + skill chosen at the Lift from smelted gear), roll with i-frames, input buffering, hitstop/shake/knockback, crits (Afterburn)
 - [x] 13 Masks, 22 blueprints (every non-starter weapon/skill/mask has one), Ledger, Quench, Ember-Sight
+- [x] Station identity pass: each of the five Forge stations has its own sheet voice, accent and layout (Lift descent strip + gear numbers, Anvil rack pegs + shortfall, Ledger wind-up times + unwritten pages, Quench drill counts + written tells, Ember-Sight cost + Look again); hanging signs show live counts when you stand at them, the rack plate reads WHAT YOU KEEP n/27, the bottom hint names the station, and Quench drills are counted per enemy (`meta.ledger[id].drills`)
 - [x] 4 enemies sharing one tell vocabulary (glint / orb / ring, red flash at the peak of the wind-up), incl. the Ironbound elite
 - [x] Touch controls (dynamic stick, STRIKE/ROLL/SKILL) + keyboard; forced-landscape rotation so it works with rotation lock on
 - [x] Art pass calibrated against real Dead Cells frames; camera centres the player
@@ -38,8 +39,8 @@ Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not ye
 | `js/core.js` | ~130 | `AW.U` helpers, seeded RNG, save/load, `AW.Snd` + `AW.sfx` (WebAudio, no files), `AW.In` input state |
 | `js/data.js` | ~420 | **all content and numbers**: weapons, skills, masks, blueprints, enemies + their attacks, 17 room tiles (32×10 ASCII), station text, tuning constants |
 | `js/gen.js` | ~87 | stratum plan → picks a hand-made tile per room purpose → assigns enemy types to anchors; parses `o`/`s`/`^` objects |
-| `js/game.js` | ~2500 | simulation + drawing in one file, in this order: state → forge (stations, smelt-on-the-anvil, rack, coal heap) → run lifecycle (lift ride, walkable Ashwalk) → rooms + objects → masks/gear → quench → death → player → combat → pickups/fires/projectiles → hurting → enemies → room state → main step → loop → camera → drawing (backdrop, wall, mist, tiles, props, forge, lift, world, room objects, ash objects, gear icons/plates, lift, player, enemies, tells) |
-| `js/ui.js` | ~510 | touch stick + buttons, keyboard, HUD updater, sheets (stations, Ledger, Quench, Ember-Sight, recap, menu, intro), layout (landscape vs rotated) |
+| `js/game.js` | ~2560 | simulation + drawing in one file, in this order: state → forge (stations, smelt-on-the-anvil, rack, coal heap) → run lifecycle (lift ride, walkable Ashwalk) → rooms + objects → masks/gear → quench → death → player → combat → pickups/fires/projectiles → hurting → enemies → room state → main step → loop → camera → drawing (backdrop, wall, mist, tiles, props, forge, lift, world, room objects, ash objects, gear icons/plates, lift, player, enemies, tells) |
+| `js/ui.js` | ~600 | touch stick + buttons, keyboard, HUD updater, sheets (stations, Ledger, Quench, Ember-Sight, recap, menu, intro), layout (landscape vs rotated) |
 | `PLAN.md` | this | state, roadmap, recipes, known rough edges |
 
 `game.js` is the big one. If it gets in the way, splitting the drawing half into `js/draw.js` is the obvious first refactor (export `AW.Draw`, keep sim in `game.js`); nothing depends on the exact file layout except the script order in `index.html`.

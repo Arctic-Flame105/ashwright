@@ -124,6 +124,68 @@ canvas#cv{position:absolute;inset:0 var(--sar,0px) 0 var(--sal,0px);width:calc(1
 .sum b{color:var(--ink);}
 .foot{font-size:11px;color:var(--dim);margin-top:10px;letter-spacing:.03em;}
 
+/* ---------- station sheets: each station carries its own accent ---------- */
+.sheet-inner.st::before{content:'';display:block;height:2px;border-radius:2px;margin:-3px 0 11px;
+  background:linear-gradient(90deg,var(--stc,#ffb35c),rgba(0,0,0,0) 88%);}
+.sheet-inner.st .kicker{color:var(--stc,#ffb35c);}
+.sheet-inner.st h2{color:#fff0d8;}
+.sheet-inner.st-lift{--stc:#8fc7e6;background:linear-gradient(180deg,#101a22 0,#150f0c 96px);}
+.sheet-inner.st-anvil{--stc:#ffb35c;background:linear-gradient(180deg,#1c120b 0,#150f0c 96px);}
+.sheet-inner.st-ledger{--stc:#e0c48a;background:linear-gradient(180deg,#18140c 0,#150f0c 96px);}
+.sheet-inner.st-quench{--stc:#7fd6d0;background:linear-gradient(180deg,#0e1a1c 0,#150f0c 96px);}
+.sheet-inner.st-embersight{--stc:#cfa8ff;background:linear-gradient(180deg,#16101e 0,#150f0c 96px);}
+.sheet-inner .sect{font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);margin:8px 0 4px !important;}
+
+/* station sheets run a little tighter than the generic sheets so a station fits a landscape phone */
+.sheet-inner.st p{margin-bottom:6px;}
+.sheet-inner.st .foot{margin-top:6px;}
+.sheet-inner.st .foot.tight{margin-top:0;margin-bottom:2px;}
+.sheet-inner.st .sum{margin:5px 0 2px;}
+.sheet-inner.st .sect{margin:8px 0 4px !important;}
+
+/* Lift: the descent strip (Threshold -> six rooms -> the far Ashwalk) */
+.shaft{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:6px 0 2px;}
+.sh-seg{border:1px solid var(--line);border-radius:8px;background:#121a21;padding:6px 2px 5px;text-align:center;
+  font-size:8px;letter-spacing:.1em;color:var(--dim);text-transform:uppercase;line-height:1.3;white-space:nowrap;overflow:hidden;}
+.sh-seg b{display:block;font-size:11px;color:var(--ink);letter-spacing:.02em;margin-bottom:1px;}
+.sh-seg.in{border-color:#3a5568;}
+.sh-seg.mid b{color:#8fa8b8;}
+.sh-seg.out{border-color:#5a3a1c;}
+.sh-seg.end b{font-size:7.5px;letter-spacing:.08em;text-transform:uppercase;line-height:14px;}
+@media (max-width:520px){.shaft{grid-template-columns:repeat(4,1fr);}}
+/* gear numbers under a card (from data.js, never typed by hand) */
+.choice .cs{font-size:10px;color:#c9a37a;margin-top:5px;display:block;letter-spacing:.02em;font-variant-numeric:tabular-nums;}
+.choice.static{cursor:default;}
+.choice.static:active{transform:none;}
+.choices.single{grid-template-columns:1fr;}
+.choices.two{grid-template-columns:repeat(2,1fr);}
+@media (max-width:560px){.choices.two{grid-template-columns:1fr;}}
+/* a quiet dark scrollbar instead of the browser's white one on the scrolling sheets */
+.sheet-inner::-webkit-scrollbar{width:6px;}
+.sheet-inner::-webkit-scrollbar-track{background:transparent;}
+.sheet-inner::-webkit-scrollbar-thumb{background:#3a2a1e;border-radius:3px;}
+
+/* Anvil: the rack as pegs, one per blueprint, lit when smelted */
+.racklbl{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin:2px 0 5px;}
+.racklbl b{color:#ffe6c4;}
+.rack{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:2px;}
+.rb{width:10px;height:14px;border-radius:3px;background:#211711;border:1px solid #33251d;display:block;}
+.rb.on.weapon{background:#e07a2a;border-color:#ffb35c;}
+.rb.on.skill{background:#4f9fd0;border-color:#8fc7e6;}
+.rb.on.mask{background:#9a6fd0;border-color:#cfa8ff;}
+.have{font-size:11.5px;color:var(--dim);margin-top:10px;line-height:1.6;}
+.have b{color:var(--ink);font-weight:600;letter-spacing:.04em;}
+.row .rs.short{color:#ff8a6a;margin-top:2px;}
+
+/* Ledger / Quench detail lines */
+.lc-hit .lc-w{margin-left:auto;color:var(--dim);font-size:10.5px;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.lc-e{font-style:normal;font-size:8.5px;letter-spacing:.12em;text-transform:uppercase;color:#ff8a6a;border:1px solid #5a2a1c;
+  border-radius:999px;padding:1px 6px;margin-left:6px;vertical-align:2px;}
+.ledger-card.blank{opacity:.62;border-style:dashed;}
+.row .rs.quench-t{color:#8fd8d2;margin-top:3px;font-variant-numeric:tabular-nums;}
+.row .rt .cost{font-size:10px;color:var(--dim);margin-left:8px;letter-spacing:.03em;}
+.row .rs.carried{color:#ffb347;margin-top:4px;}
+
 /* toast */
 #toast{position:absolute;left:50%;bottom:calc(var(--sab) + 22%);transform:translateX(-50%);
   background:rgba(30,18,10,.95);border:1px solid #5a3a1c;color:#ffe6c4;padding:9px 16px;border-radius:999px;

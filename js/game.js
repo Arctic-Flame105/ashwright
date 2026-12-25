@@ -406,6 +406,9 @@
   // ---------------------------------------------------------------- quench
   G.startQuench = function (enemyId) {
     G.quenchId = enemyId;
+    // count the drills so the Quench sheet can show how long you have worked on this one
+    const QL = G.meta.ledger[enemyId] || (G.meta.ledger[enemyId] = { seen: true, killed: 0, deaths: 0, attacks: {} });
+    QL.drills = (QL.drills || 0) + 1; G.saveSoon();
     const def = D.enemies[enemyId];
     const tile = D.tiles.find(t => t.id === 'flat_ash');
     const p = AW.Gen.parse(tile);
@@ -2283,10 +2286,14 @@
     }
     ctx.save();
     ctx.font = '700 8.5px ui-sans-serif,system-ui,sans-serif'; ctx.textAlign = 'center';
-    const label = 'WHAT YOU KEEP';
+    const kept = list.filter(it => it.owned).length;
+    const label = 'WHAT YOU KEEP  ' + kept + '/' + list.length;
     const lw = ctx.measureText(label).width + 14, lx = ROOM_W / 2 - 26;
-    ctx.fillStyle = 'rgba(13,21,28,.94)'; roundRect(ctx, lx - lw / 2, y - 2, lw, 11, 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,206,140,.9)'; ctx.fillText(label, lx, y + 7);
+    // hang the plate just above the beam so it never covers the pegs
+    ctx.fillStyle = 'rgba(13,21,28,.94)'; roundRect(ctx, lx - lw / 2, y - 15, lw, 11, 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,196,120,.35)'; ctx.lineWidth = 1; ctx.beginPath();
+    ctx.moveTo(lx - lw / 2 + 8, y - 4); ctx.lineTo(lx - lw / 2 + 8, y); ctx.moveTo(lx + lw / 2 - 8, y - 4); ctx.lineTo(lx + lw / 2 - 8, y); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,206,140,.9)'; ctx.fillText(label, lx, y - 6);
     ctx.restore(); ctx.textAlign = 'left';
   }
 
@@ -2399,6 +2406,36 @@
     if (k > 0.82) { ctx.fillStyle = 'rgba(255,196,120,' + ((k - 0.82) / 0.18 * 0.35) + ')'; ctx.fillRect(0, 0, ROOM_W, ROOM_H); }
   }
 
+  // the hanging sign's second line: live state for that station, falling back to its line from data.js
+  function stationSign(id, info) {
+    const m = G.meta;
+    if (id === 'lift') {
+      if (!m.runs) return info.sub;
+      return (m.runs === 1 ? 'Run 1' : 'Runs ' + m.runs) + (m.bestTime == null ? '' : ' · best ' + U.fmtTime(m.bestTime));
+    }
+    if (id === 'anvil') {
+      let n = 0;
+      for (const b in D.blueprints) if (m.blueprints[b].found && !m.blueprints[b].smelted) n++;
+      return n ? n + ' paper' + (n > 1 ? 's' : '') + ' on the bench' : 'Bench clear';
+    }
+    if (id === 'ledger') {
+      let n = 0, t = 0;
+      for (const e in D.enemies) { t++; const L = m.ledger[e]; if (L && L.seen) n++; }
+      return n ? n + ' of ' + t + ' written' : info.sub;
+    }
+    if (id === 'quench') {
+      let n = 0;
+      for (const e in D.enemies) { const L = m.ledger[e]; if (L && L.killed > 0 && !D.enemies[e].elite) n++; }
+      return n ? (n === 1 ? 'One thing to drill' : n + ' things to drill') : info.sub;
+    }
+    if (id === 'embersight') {
+      let n = 0;
+      for (const b in D.blueprints) { const x = m.blueprints[b]; if (!x.found && !x.smelted) n++; }
+      return n ? n + ' still owed' : 'Nothing owed';
+    }
+    return info.sub;
+  }
+
   function drawForge(ctx) {
     drawBackdrop(ctx, 0.34);
     drawBackWall(ctx);
@@ -2457,7 +2494,7 @@
       ctx.textAlign = 'center';
       ctx.font = '700 12px ui-sans-serif,system-ui,sans-serif';
       const nw = ctx.measureText(name).width;
-      const sub = smelting ? 'STRIKE to hammer · ' + (G.forge.smelt.need - G.forge.smelt.hits) + ((G.forge.smelt.need - G.forge.smelt.hits) === 1 ? ' blow left' : ' blows left') : (near ? info.sub : '');
+      const sub = smelting ? 'STRIKE to hammer · ' + (G.forge.smelt.need - G.forge.smelt.hits) + ((G.forge.smelt.need - G.forge.smelt.hits) === 1 ? ' blow left' : ' blows left') : (near ? stationSign(s.id, info) : '');
       ctx.font = '10.5px ui-sans-serif,system-ui,sans-serif';
       const sw = sub ? ctx.measureText(sub).width : 0;
       const pw = Math.max(nw, sw) + 26, ph = sub ? 40 : 26;

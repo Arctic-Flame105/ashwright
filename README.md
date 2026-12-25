@@ -31,6 +31,20 @@ Forge (walk around: Lift, Anvil, Ledger, Quench, Ember-Sight; wall rack = what y
 | Quench (drill any enemy you have killed) | Yes |
 | Masks, weapons, sparks, whetstone tempers, health | No — run only |
 
+### The Forge's five stations
+
+Each station has its own hanging sign (the second line swaps to live state when you stand at it) and its own sheet, with its own voice, accent colour and layout:
+
+| Station | Sign when you stand there | What the sheet carries |
+|---|---|---|
+| The Lift | runs and best time | the descent as a strip (Threshold, rooms 1-6, the far Ashwalk), run totals, and the weapon + skill you carry down, with their real numbers read from `data.js` |
+| The Anvil | papers waiting on the bench | the rack as pegs (one per blueprint, lit when smelted, coloured by kind), each delivered paper with its cost (and how many cinders short you are), and what is already hung by kind |
+| The Ledger | pages written | totals (kills, blows witnessed, times put out), then each seen enemy's lore, tells and wind-up times; enemies not yet met are unwritten pages |
+| The Quench | things you can drill | each killed enemy with kills / deaths / drill count and the wind-up timings the Ledger has written for it; the Ironbound is too heavy for the tank |
+| The Ember-Sight | blueprints still owed | two owed blueprints with cost and carrier; "Look again" turns the brazier, the rest come round |
+
+The forge wall rack plate reads `WHAT YOU KEEP n/27` (a live count), the coal heap plate reads `CINDERS n`, and the bottom hint names the station you are standing at.
+
 ### Enemies and the shared tell vocabulary
 
 Every enemy telegraphs with the same language, so learning one teaches you all:

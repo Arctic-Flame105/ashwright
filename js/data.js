@@ -402,12 +402,19 @@
       ])
     ],
 
+    // name + sub are the hanging sign in the forge; lead is the one line at the top of each station's sheet.
+    // `sub` shows when there is nothing to report; when there is, the sign swaps to the live count (stationSign in game.js).
     stations: {
-      lift: { name: 'The Lift', sub: 'Go down. Die. Come back.' },
-      anvil: { name: 'The Anvil', sub: 'Smelt carried blueprints.' },
-      ledger: { name: 'The Ledger', sub: 'What the fire remembers.' },
-      quench: { name: 'The Quench', sub: 'Practise what put you out.' },
-      embersight: { name: 'The Ember-Sight', sub: 'See who still carries what you are owed.' }
+      lift: { name: 'The Lift', sub: 'Go down. Die. Come back.',
+        lead: 'The cage waits on its chain. Six rooms below it, an Ashwalk on the far side.' },
+      anvil: { name: 'The Anvil', sub: 'Smelt carried blueprints.',
+        lead: 'Hammer, bench, and the cinders to pay for the work.' },
+      ledger: { name: 'The Ledger', sub: 'What the fire remembers.',
+        lead: 'A page for every thing that has tried to put you out, and the tell it gave before it swung.' },
+      quench: { name: 'The Quench', sub: 'Practise what put you out.',
+        lead: 'A cold tank with nothing at stake: set loose what you have killed and learn its wind-ups.' },
+      embersight: { name: 'The Ember-Sight', sub: 'See who still carries what you are owed.',
+        lead: 'The brazier shows two debts at a time. The rest change when you look away.' }
     },
 
     // Ashwalk bell: time the Swift vault allows
