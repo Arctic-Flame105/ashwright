@@ -38,11 +38,13 @@
     return 'hound';
   }
 
-  // The plan for one stratum: which kind of room goes where.
+  // The plan for one stratum: which kind of room goes where. Room count comes from ROOM_COUNT in data.js —
+  // start, one elite and combats in the middle (in any order), exit last — so a deeper stratum is just a bigger number.
   function plan(rng, depth) {
-    // 6 rooms: start, 3 combats/elite in the middle, exit last
-    const middle = AW.U.shuffle(rng, ['combat', 'combat', 'elite', 'combat']);
-    return ['start', ...middle, 'exit'];
+    const n = Math.max(3, AW.DATA.ROOM_COUNT || 6);
+    const middle = ['elite'];
+    while (middle.length < n - 2) middle.push('combat');
+    return ['start', ...AW.U.shuffle(rng, middle), 'exit'];
   }
 
   function build(seed, depth) {

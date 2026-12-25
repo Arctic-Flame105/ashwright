@@ -108,6 +108,11 @@ Do these before any new content (matches Step A order and README's "tuning passe
 **Step E — later.**
 Daily seeded run; outfits for the hull; a second skill slot; more enemies per stratum.
 
+**Parked ideas (owner, 2026-12-24) — keep the code additive for these:**
+- **Deeper runs:** travel further down in one run (more rooms, route branches) and carry more back — carry capacity as something that can grow, so `run.carried` (a single blueprint id today) becomes a list when this is built and the copy/HUD read a capacity instead of saying "one".
+- **"Return to ashes":** a voluntary way to end a run on your own terms (let the hull go and go home). Open design: what banks, what is lost, and where it is offered (menu, or a thing in a room). Sits alongside Abandon in the menu, which today loses everything carried.
+- **The rule that keeps all of that cheap:** never show a pool size anywhere (see README "No pool totals anywhere"); room strips, tier thresholds and counts are computed from `data.js` (`ROOM_COUNT`, list lengths, fractions), never typed in.
+
 ## 7. Open questions for the owner
 
 - Names: weapon/skill/mask names were invented by the assistant — say which to rename.

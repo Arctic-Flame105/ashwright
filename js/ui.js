@@ -274,12 +274,17 @@
     const curW = G.startWeapon && D.weapons[G.startWeapon] ? G.startWeapon : 'cleaver';
     const curS = G.startSkill && D.skills[G.startSkill] ? G.startSkill : 'bellows';
     const pad2 = n => (n < 10 ? '0' + n : '' + n);
-    // the floor lamps: the Threshold, rooms 1-6 (2-5 are the four that shuffle), the far Ashwalk
-    const lamps = [
-      { cls: 'on', b: '\u25c6', em: 'Mask' }, { cls: 'in', b: '1', em: 'In' },
-      { cls: 'mid', b: '2', em: 'Fight' }, { cls: 'mid', b: '3', em: 'Fight' }, { cls: 'mid', b: '4', em: 'Fight' }, { cls: 'mid', b: '5', em: 'Fight' },
-      { cls: 'in', b: '6', em: 'Out' }, { cls: 'on', b: '\u25c6', em: 'Bank' }
-    ];
+    // the floor lamps come from the room count, not a fixed list: Threshold, rooms 1..N (the middle ones are
+    // the fights + the Ironbound, in any order), the far Ashwalk. Change ROOM_COUNT and the strip follows.
+    const rooms = Math.max(3, D.ROOM_COUNT || 6);
+    const lamps = [{ cls: 'on', b: '\u25c6', em: 'Mask' }];
+    for (let i = 1; i <= rooms; i++) {
+      if (i === 1) lamps.push({ cls: 'in', b: '1', em: 'In' });
+      else if (i === rooms) lamps.push({ cls: 'in', b: String(i), em: 'Out' });
+      else lamps.push({ cls: 'mid', b: String(i), em: 'Fight' });
+    }
+    lamps.push({ cls: 'on', b: '\u25c6', em: 'Bank' });
+    const fights = Math.max(1, rooms - 3);
     const lampHtml = lamps.map(l => '<div class="lamp ' + l.cls + '"><i class="bulb"></i><b>' + l.b + '</b><em>' + l.em + '</em></div>').join('');
     const hook = (kind, g, i, attr) => '<button class="hook' + (g.ref === (kind === 'weapon' ? curW : curS) ? ' sel' : '') + '" ' + attr + '="' + g.ref + '">' +
       '<canvas class="hk-ic" data-gear="' + kind + '" data-gs="2.8" width="68" height="68"></canvas>' +
@@ -300,8 +305,8 @@
           '<div class="odo"><span>Heat</span><b>' + m.heat + '</b></div>' +
         '</div>' +
       '</div>' +
-      '<div class="lift-shaft">' + lampHtml + '</div>' +
-      '<div class="lift-etch">Rooms 2&ndash;5 hide three fights and the Ironbound. The Threshold hands up one mask; only what reaches the Ashwalk banks.</div>' +
+      '<div class="lift-shaft" style="grid-template-columns:repeat(' + lamps.length + ',1fr)">' + lampHtml + '</div>' +
+      '<div class="lift-etch">Rooms 2&ndash;' + (rooms - 1) + ' hide ' + fights + ' fight' + (fights > 1 ? 's' : '') + ' and the Ironbound. The Threshold hands up one mask; only what reaches the Ashwalk banks.</div>' +
       '<div class="hooks">' +
         '<div class="hrow"><span class="hlbl">Weapon in hand</span><div class="hscroll">' + (ws.length > 1 ? ws.map((g, i) => hook('weapon', g, i, 'data-startw')).join('') : sole('weapon', curW)) + '</div></div>' +
         '<div class="hrow"><span class="hlbl">Skill in hand</span><div class="hscroll">' + (ss.length > 1 ? ss.map((g, i) => hook('skill', g, i, 'data-starts')).join('') : sole('skill', curS)) + '</div></div>' +
@@ -366,23 +371,22 @@
     const seen = types.filter(t => m.ledger[t] && m.ledger[t].seen);
     if (sel && m.ledger[sel] && m.ledger[sel].seen) ledgerSel = sel;
     if (!ledgerSel || !m.ledger[ledgerSel] || !m.ledger[ledgerSel].seen) ledgerSel = seen[0] || null;
-    let blows = 0, blowsSeen = 0, kills = 0;
+    let blowsSeen = 0, kills = 0, unwritten = false;
     types.forEach(t => {
       const def = D.enemies[t], L = m.ledger[t];
-      blows += Object.keys(def.attacks).length;
       if (L && L.seen) { kills += L.killed || 0; for (const a in def.attacks) if (L.attacks && L.attacks[a]) blowsSeen++; }
+      else unwritten = true;
     });
+    // tiles exist only for creatures that have been met; anything still out there is one unnamed page
     let tiles = '';
     for (const t of types) {
       const def = D.enemies[t], L = m.ledger[t];
-      if (L && L.seen) {
-        tiles += '<button class="etile' + (t === ledgerSel ? ' sel' : '') + '" data-entry="' + t + '">' +
-          '<canvas data-enemy="' + t + '" data-glowa="0.3" width="300" height="208"></canvas>' +
-          '<span class="et-n">' + esc(def.name) + '</span><span class="et-k">killed ' + (L.killed || 0) + '</span></button>';
-      } else {
-        tiles += '<div class="etile unknown"><span class="et-q">?</span><span class="et-n">not yet written</span></div>';
-      }
+      if (!L || !L.seen) continue;
+      tiles += '<button class="etile' + (t === ledgerSel ? ' sel' : '') + '" data-entry="' + t + '">' +
+        '<canvas data-enemy="' + t + '" data-glowa="0.3" width="300" height="208"></canvas>' +
+        '<span class="et-n">' + esc(def.name) + '</span><span class="et-k">killed ' + (L.killed || 0) + '</span></button>';
     }
+    if (unwritten) tiles += '<div class="etile unknown"><span class="et-q">?</span><span class="et-n">not yet written</span></div>';
     let page;
     if (ledgerSel) {
       const def = D.enemies[ledgerSel], L = m.ledger[ledgerSel];
@@ -397,11 +401,11 @@
         '<div class="ink-meta">killed ' + (L.killed || 0) + ' &middot; put you out ' + (L.deaths || 0) + ' time' + ((L.deaths || 0) === 1 ? '' : 's') + ' &middot; drilled ' + (L.drills || 0) + '\u00d7</div>' +
         '<div class="ink-lore">' + esc(def.lore) + '</div>' + hits;
     } else {
-      page = '<div class="ink-blank"><b>The pages are blank.</b><span>' + types.length + ' creatures down there have not shown a first blow. What a thing does is written here the first time you watch it wind up.</span></div>';
+      page = '<div class="ink-blank"><b>The pages are blank.</b><span>What walks down there has not shown a first blow yet. What a thing does is written here the first time you watch it wind up.</span></div>';
     }
     const h = '<div class="stage ledger"><div class="book">' +
       '<div class="page left"><div class="ink-title">The Ledger</div><div class="ink-sub">What the fire remembers</div>' +
-      '<div class="ink-stats"><span>Written <b>' + seen.length + '/' + types.length + '</b></span><span>Kills <b>' + kills + '</b></span><span>Blows <b>' + blowsSeen + '/' + blows + '</b></span><span>Put out <b>' + (m.deaths || 0) + '</b></span></div>' +
+      '<div class="ink-stats"><span>Pages written <b>' + seen.length + '</b></span><span>Kills <b>' + kills + '</b></span><span>Blows witnessed <b>' + blowsSeen + '</b></span><span>Put out <b>' + (m.deaths || 0) + '</b></span></div>' +
       '<div class="tile-grid">' + tiles + '</div></div>' +
       '<div class="spine"></div>' +
       '<div class="page right">' + page + '</div></div>' +
@@ -596,7 +600,7 @@
     openSheet(
       '<div class="kicker">Ashwright</div><h2>You are an ember</h2>' +
       '<p class="lead">You wear a hull of scrap and you carry it down into the Slagfields. When it breaks, you drift home to the forge and whatever you smelted into the ledger stays there.</p>' +
-      '<p><b>Cinders</b> bank only at an Ashwalk &mdash; reach one or lose them. <b>Blueprints</b> drop in the deep; you can carry one, and dying carrying one loses it. <b>The Anvil</b> turns carried blueprints into things you keep.</p>' +
+      '<p><b>Cinders</b> bank only at an Ashwalk &mdash; reach one or lose them. <b>Blueprints</b> drop in the deep; carry them out to an Ashwalk or they die with the hull. <b>The Anvil</b> turns carried blueprints into things you keep.</p>' +
       '<p>In the forge, walk to a station and tap it (or press STRIKE): the rack on the wall is what you keep, the heap by the furnace is what you have banked. Lay a blueprint on the anvil and hammer it.</p>' +
       '<div class="btnrow"><button class="btn primary" id="i-go">Wake in the forge</button></div>'
     );

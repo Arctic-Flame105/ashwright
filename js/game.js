@@ -812,7 +812,7 @@
   function pickBlueprint(id) {
     const run = G.run;
     if (run.carried === id) return;
-    if (run.carried) { const old = run.carried; dropPickup('bp', G.player.x + G.player.face * -30, GROUND - 40, old); toast('Left behind: ' + G.bpName(old) + ' (you can carry one)'); }
+    if (run.carried) { const old = run.carried; dropPickup('bp', G.player.x + G.player.face * -30, GROUND - 40, old); toast('Left behind: ' + G.bpName(old) + ' \u2014 your hands are full'); }
     run.carried = id;
     AW.sfx('bp'); burst(G.player.x, G.player.y - 30, 12, '#ffd27a', 200);
     toast('Blueprint: ' + G.bpName(id) + ' — carry it to an Ashwalk');
@@ -2514,9 +2514,9 @@
       return n ? n + ' paper' + (n > 1 ? 's' : '') + ' on the bench' : 'Bench clear';
     }
     if (id === 'ledger') {
-      let n = 0, t = 0;
-      for (const e in D.enemies) { t++; const L = m.ledger[e]; if (L && L.seen) n++; }
-      return n ? n + ' of ' + t + ' written' : info.sub;
+      let n = 0;
+      for (const e in D.enemies) { const L = m.ledger[e]; if (L && L.seen) n++; }
+      return n ? n + ' page' + (n > 1 ? 's' : '') + ' written' : info.sub;
     }
     if (id === 'quench') {
       let n = 0;
