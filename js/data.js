@@ -33,6 +33,47 @@
         combo: [
           { windup: 0.12, active: 0.06, recover: 0.44, throw: { dmg: 19, speed: 560, gravity: 420, bounce: 1, reach: 360 } }
         ]
+      },
+      mace: {
+        name: 'Pit Mace', kind: 'weapon',
+        desc: 'Two heavy swings. Slow, wide, and it ends arguments.',
+        combo: [
+          { windup: 0.22, active: 0.12, recover: 0.34, reach: 98, h: 66, dmg: 22, knock: 380, step: 24, stagger: true },
+          { windup: 0.26, active: 0.14, recover: 0.46, reach: 112, h: 78, dmg: 34, knock: 620, step: 32, stagger: true }
+        ]
+      },
+      twinfang: {
+        name: 'Twinfang', kind: 'weapon',
+        desc: 'Four quick cuts. Short reach, no mercy.',
+        combo: [
+          { windup: 0.05, active: 0.06, recover: 0.10, reach: 58, h: 32, dmg: 6, knock: 40, step: 10 },
+          { windup: 0.05, active: 0.06, recover: 0.10, reach: 58, h: 32, dmg: 6, knock: 40, step: 10 },
+          { windup: 0.05, active: 0.06, recover: 0.12, reach: 60, h: 34, dmg: 8, knock: 80, step: 12 },
+          { windup: 0.08, active: 0.08, recover: 0.22, reach: 68, h: 38, dmg: 12, knock: 220, step: 14, stagger: true }
+        ]
+      },
+      flail: {
+        name: 'Slag Flail', kind: 'weapon',
+        desc: 'Whirls all the way around you. Hits what is behind you too.',
+        combo: [
+          { windup: 0.16, active: 0.16, recover: 0.26, reach: 92, h: 62, dmg: 15, knock: 260, step: 8, both: true },
+          { windup: 0.14, active: 0.18, recover: 0.34, reach: 102, h: 72, dmg: 20, knock: 320, step: 10, both: true, stagger: true }
+        ]
+      },
+      pike: {
+        name: 'Slag Pike', kind: 'weapon',
+        desc: 'A long reach and a long step. It hits first if you time it.',
+        combo: [
+          { windup: 0.14, active: 0.10, recover: 0.24, reach: 128, h: 30, dmg: 14, knock: 240, step: 32 },
+          { windup: 0.16, active: 0.10, recover: 0.34, reach: 140, h: 34, dmg: 22, knock: 420, step: 38, stagger: true }
+        ]
+      },
+      emberbow: {
+        name: 'Emberbow', kind: 'weapon', ranged: true,
+        desc: 'Loose a burning shaft. It flies flat and fast.',
+        combo: [
+          { windup: 0.16, active: 0.05, recover: 0.34, throw: { dmg: 17, speed: 760, gravity: 0, bounce: 0, type: 'arrow' } }
+        ]
       }
     },
 
@@ -47,6 +88,26 @@
         name: 'Kiln Toss', kind: 'skill', cd: 8,
         desc: 'A pot of live coals, lobbed. It bursts where it lands.',
         dmg: 42, radius: 96, knock: 380
+      },
+      sparkfall: {
+        name: 'Sparkfall', kind: 'skill', cd: 7,
+        desc: 'A burst of sparks all around you. Throws everything off.',
+        dmg: 24, radius: 142, knock: 430
+      },
+      emberdash: {
+        name: 'Ember Dash', kind: 'skill', cd: 5,
+        desc: 'A burning dash straight through whatever is in the way.',
+        dmg: 26, dist: 200, knock: 320
+      },
+      ward: {
+        name: 'Kiln Ward', kind: 'skill', cd: 10,
+        desc: 'Three seconds where blows glance off you, and it shoves them back.',
+        dmg: 10, radius: 112, knock: 520, dur: 3
+      },
+      totem: {
+        name: 'Slag Totem', kind: 'skill', cd: 11,
+        desc: 'A totem that spits embers at anything nearby for six seconds.',
+        dmg: 9, dur: 6
       }
     },
 
@@ -58,7 +119,13 @@
       afterburn: { name: 'Afterburn', desc: 'Your first hit within a second of rolling is a critical hit.' },
       longarm: { name: 'Long Arm', desc: 'Your reach is 22% longer.' },
       feast: { name: 'Feast', desc: 'Every kill gives back 4 health.' },
-      quickbellows: { name: 'Quick Bellows', desc: 'Your skill recharges 30% faster.' }
+      quickbellows: { name: 'Quick Bellows', desc: 'Your skill recharges 30% faster.' },
+      sprint: { name: 'Light Step', desc: 'You move 20% faster.' },
+      huntersmark: { name: 'Hunter\u2019s Mark', desc: 'Blueprints drop far more often from what you kill.' },
+      deepbank: { name: 'Deep Bank', desc: 'Cinders bank for 30% more at every Ashwalk.' },
+      thorns: { name: 'Thorns', desc: 'Anything that hits you takes 12 damage for its trouble.' },
+      glass: { name: 'Glass Hull', desc: 'You deal 30% more damage, but you have 20 less health.' },
+      swiftroll: { name: 'Swift Roll', desc: 'Your roll recharges 35% faster.' }
     },
 
     // ---------------- blueprints (found in the deep, delivered at an Ashwalk, smelted at the Anvil) ----------------
@@ -69,7 +136,22 @@
       bp_afterburn: { kind: 'mask', ref: 'afterburn', cost: 12, carriers: ['scrap', 'hound'], where: 'a Scrapwalker' },
       bp_longarm: { kind: 'mask', ref: 'longarm', cost: 12, carriers: ['hound'], where: 'a Cinder Hound' },
       bp_feast: { kind: 'mask', ref: 'feast', cost: 12, carriers: ['spitter'], where: 'a Slagspitter' },
-      bp_quickbellows: { kind: 'mask', ref: 'quickbellows', cost: 12, carriers: ['scrap', 'spitter'], where: 'a Scrapwalker' }
+      bp_quickbellows: { kind: 'mask', ref: 'quickbellows', cost: 12, carriers: ['scrap', 'spitter'], where: 'a Scrapwalker' },
+      bp_mace: { kind: 'weapon', ref: 'mace', cost: 20, carriers: ['scrap', 'ironbound'], where: 'a Scrapwalker' },
+      bp_twinfang: { kind: 'weapon', ref: 'twinfang', cost: 16, carriers: ['hound'], where: 'a Cinder Hound' },
+      bp_flail: { kind: 'weapon', ref: 'flail', cost: 20, carriers: ['scrap'], where: 'a Scrapwalker' },
+      bp_pike: { kind: 'weapon', ref: 'pike', cost: 18, carriers: ['hound', 'spitter'], where: 'a Cinder Hound' },
+      bp_emberbow: { kind: 'weapon', ref: 'emberbow', cost: 18, carriers: ['spitter'], where: 'a Slagspitter' },
+      bp_sparkfall: { kind: 'skill', ref: 'sparkfall', cost: 20, carriers: ['ironbound', 'scrap'], where: 'the Ironbound' },
+      bp_emberdash: { kind: 'skill', ref: 'emberdash', cost: 18, carriers: ['hound'], where: 'a Cinder Hound' },
+      bp_ward: { kind: 'skill', ref: 'ward', cost: 22, carriers: ['ironbound'], where: 'the Ironbound' },
+      bp_totem: { kind: 'skill', ref: 'totem', cost: 20, carriers: ['ironbound', 'spitter'], where: 'the Ironbound' },
+      bp_sprint: { kind: 'mask', ref: 'sprint', cost: 12, carriers: ['spitter'], where: 'a Slagspitter' },
+      bp_huntersmark: { kind: 'mask', ref: 'huntersmark', cost: 14, carriers: ['hound'], where: 'a Cinder Hound' },
+      bp_deepbank: { kind: 'mask', ref: 'deepbank', cost: 14, carriers: ['scrap'], where: 'a Scrapwalker' },
+      bp_thorns: { kind: 'mask', ref: 'thorns', cost: 12, carriers: ['spitter', 'ironbound'], where: 'a Slagspitter' },
+      bp_glass: { kind: 'mask', ref: 'glass', cost: 14, carriers: ['hound'], where: 'a Cinder Hound' },
+      bp_swiftroll: { kind: 'mask', ref: 'swiftroll', cost: 12, carriers: ['scrap'], where: 'a Scrapwalker' }
     },
 
     // ---------------- enemies ----------------

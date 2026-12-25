@@ -2,7 +2,9 @@
 
 A die–learn–repeat action roguelite for the browser (touch-first). You are an ember wearing a hull of scrap; when it breaks you drift home to the forge, and whatever you smelted into the ledger stays there.
 
-**Slice 0.1** — one stratum (The Slagfields), one elite, the full meta loop, and the "in-between" suite. No build step, no dependencies, no assets: open `index.html` or serve the folder.
+**Slice 0.1** — one stratum (The Slagfields), one elite, the full meta loop, the "in-between" suite, and a content base of 8 weapons / 6 skills / 13 masks / 22 blueprints. No build step, no dependencies, no assets: open `index.html` or serve the folder.
+
+**Pick the project up cold?** Read `PLAN.md` — current state, repo map, how to add content, and the ordered roadmap.
 
 ## The loop
 
@@ -46,14 +48,17 @@ Every enemy telegraphs with the same language, so learning one teaches you all:
 
 ### Build layer (0.1)
 
-2 weapons max (tap the weapon chip to swap), 1 skill, up to 3 Masks. Masks are rules, not numbers:
-Cinder Trail, Gleaner, Slagskin (starters) · Afterburn, Long Arm, Feast, Quick Bellows (blueprints).
+2 weapons max (tap the weapon chip to swap), 1 skill, up to 3 Masks. Masks are rules, not numbers.
 
-Blueprints (7): Hook + Hatchet (weapons), Kiln Toss (skill), Afterburn / Long Arm / Feast / Quick Bellows (masks).
+- **Weapons (8):** Cleaver (starter) · Hook · Hatchet (thrown) · Pit Mace · Twinfang · Slag Flail (hits behind you) · Slag Pike (long reach) · Emberbow (flat, fast arrows)
+- **Skills (6):** Bellows (starter) · Kiln Toss · Sparkfall (burst around you) · Ember Dash (invulnerable dash that wounds) · Kiln Ward (3 s of glancing blows) · Slag Totem (spits embers for 6 s)
+- **Masks (13):** Cinder Trail, Gleaner, Slagskin (starters) · Afterburn, Long Arm, Feast, Quick Bellows · Light Step, Hunter's Mark, Deep Bank, Thorns, Glass Hull, Swift Roll
+- **Blueprints (22):** one for every weapon, skill and mask that is not a starter. Found on enemies in the deep, carried out one at a time, delivered at an Ashwalk, smelted at the Anvil with cinders.
 
 ## Controls
 
 - **Touch**: left thumb = dynamic stick (push up to hop, pull down to drop through a platform). Right thumb = STRIKE (hold to repeat), ROLL (i-frames), SKILL.
+- **Orientation**: the game is always sideways. On a rotation-locked phone the whole app is rotated 90° in CSS so it fills the screen with no need to unlock anything (the notch lands on one side — hold it either way).
 - **Keyboard**: A/D move, W or Space jump, S drop, J strike, K roll, L skill, E/Enter use station, Q swap weapon, Esc menu.
 - In the forge, walk to a station and tap it (or press STRIKE).
 
@@ -68,7 +73,8 @@ Landscape only; portrait shows a "turn your phone sideways" card.
 | `js/data.js` | **all balance and content**: weapons, skills, masks, blueprints, enemies + attacks, room tiles (32×10 ASCII), station text |
 | `js/gen.js` | per-stratum plan → picks hand-made room tiles for each purpose → assigns enemy types to anchors |
 | `js/game.js` | player state machine (attack/roll/skill, input buffer), collisions, enemies, projectiles, pickups, fire, rooms, forge, quench, drawing |
-| `js/ui.js` | touch stick + buttons, keyboard, HUD, every sheet (stations, Ashwalk entry/exit, chest, recap, menu, intro) |
+| `js/ui.js` | touch stick + buttons, keyboard, HUD, every sheet (stations, Ashwalk entry/exit, chest, recap, menu, intro), layout (normal landscape vs rotated) |
+| `PLAN.md` | state, repo map, content recipes, ordered roadmap, open questions |
 
 ### Editing content
 

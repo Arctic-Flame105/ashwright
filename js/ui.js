@@ -38,7 +38,8 @@
   let stickId = null, sx0 = 0, sy0 = 0, stickActive = false, jumpArmed = true, dropArmed = true, stickMoved = 0, stickT0 = 0;
   function stickStart(e) {
     if (stickId !== null) return;
-    stickId = e.pointerId; sx0 = e.clientX; sy0 = e.clientY; stickActive = true; stickMoved = 0; stickT0 = performance.now();
+    const q = UI.pt(e);
+    stickId = e.pointerId; sx0 = q.x; sy0 = q.y; stickActive = true; stickMoved = 0; stickT0 = performance.now();
     el.stick.style.left = sx0 + 'px'; el.stick.style.top = sy0 + 'px';
     el.stick.classList.remove('hide');
     el.sticknub.style.transform = 'translate(0,0)';
@@ -47,7 +48,8 @@
   }
   function stickMove(e) {
     if (e.pointerId !== stickId) return;
-    const dx = e.clientX - sx0, dy = e.clientY - sy0, len = Math.hypot(dx, dy), max = 46;
+    const q = UI.pt(e);
+    const dx = q.x - sx0, dy = q.y - sy0, len = Math.hypot(dx, dy), max = 46;
     stickMoved = Math.max(stickMoved, len);
     const k = Math.min(1, len / max), nx = len > 0.001 ? dx / len : 0, ny = len > 0.001 ? dy / len : 0;
     const dead = 7;
@@ -65,15 +67,16 @@
     const dt = performance.now() - stickT0;
     // a quick tap on the left half is a tap: use it to poke stations in the forge
     if (stickMoved < 12 && dt < 320 && G.mode === 'forge') {
-      const r = el.cv.getBoundingClientRect();
-      tapForgeAt(e.clientX - r.left, e.clientY - r.top);
+      const q = UI.pt(e);
+      tapForgeAt(q.x, q.y);
     }
     stickId = null; stickActive = false; In.move.x = 0; In.move.y = 0; jumpArmed = true; dropArmed = true;
     el.stick.classList.add('hide');
     e.preventDefault();
   }
-  function tapForgeAt(cx, cy) {
-    const wx = cx / G.scale + G.camX;
+  function tapForgeAt(ax, ay) {
+    // app-space px -> world px (the canvas fills the app)
+    const wx = ax * (G.viewW / (el.cv.clientWidth || 1)) + G.camX;
     for (const s of G.forge.stations) if (Math.abs(wx - s.x) < 74) { AW.sfx('ui'); UI.openStation(s.id); return; }
   }
 
@@ -179,12 +182,10 @@
     }
     openSheet(
       '<div class="kicker">The way down</div><h2>The Lift</h2>' +
-      '<p class="lead">The cage only goes as deep as the fire remembers. Today it goes to the Slagfields &mdash; six rooms, assembled fresh, and an Ashwalk on the far side.</p>' +
+      '<p class="lead">Six rooms, assembled fresh. An Ashwalk on the far side.</p>' +
       '<div class="sum"><span>Runs <b>' + m.runs + '</b></span><span>Best time <b>' + (m.bestTime == null ? '&mdash;' : U.fmtTime(m.bestTime)) + '</b></span><span>Cinders <b>' + m.cinders + '</b></span><span>Heat <b>' + m.heat + '</b></span></div>' +
-      '<p>Cinders bank only at an Ashwalk. You can carry one blueprint. Everything else dies with the hull.</p>' +
-      '<p>You keep: ' + esc(gear) + '.</p>' + wsel +
-      '<p class="foot">Heat is forged in the Kiln, deeper down. Not yet open.</p>' +
-      '<div class="btnrow"><button class="btn primary" id="s-descend">Descend</button><button class="btn ghost" id="s-back">Back</button></div>'
+      '<p>Cinders bank only at an Ashwalk. One blueprint carried, one lost. You keep: ' + esc(gear) + '.</p>' + wsel +
+      '<div class="btnrow sticky"><button class="btn primary" id="s-descend">Descend</button><button class="btn ghost" id="s-back">Back</button></div>'
     );
     onAll('[data-startw]', (e, n) => { G.startWeapon = n.getAttribute('data-startw'); G.meta.flags.startWeapon = G.startWeapon; G.saveSoon(); AW.sfx('ui'); sheetLift(); });
     on('#s-descend', () => { closeSheet(true); G.descend(); });
@@ -303,10 +304,9 @@
     run.hp = run.maxhp; G.player.hp = run.maxhp;
     const offer = G.maskOffer(3);
     let h = '<div class="kicker">Ashwalk &middot; before the Slagfields</div><h2>The Threshold</h2>' +
-      '<p class="lead">The vent breathes and your hull knits shut. Pick a mask; you can wear three at most, and the rack will not hold the same faces twice.</p>' +
-      '<p>Vent: health restored.</p>' + maskChoicesHtml(offer) +
-      '<p class="foot">The Slagfields lie below: six rooms, then an Ashwalk with two vaults &mdash; one for speed, one for never being hit.</p>' +
-      '<div class="btnrow"><button class="btn primary" id="s-enter">Enter the Slagfields</button></div>';
+      '<p class="lead">Hull mended. Take one mask &mdash; you can wear three in a run.</p>' + maskChoicesHtml(offer) +
+      '<p class="foot">Six rooms below. Then an Ashwalk, two vaults: one for speed, one for no hits.</p>' +
+      '<div class="btnrow sticky"><button class="btn primary" id="s-enter">Enter the Slagfields</button></div>';
     openSheet(h);
     onAll('[data-mask]', (e, n) => {
       G.applyMask(n.getAttribute('data-mask'));
@@ -327,9 +327,9 @@
 
   function drawAshExit(res, state) {
     const m = G.meta, run = G.run;
-    const swiftIco = '<span class="tag">Swift vault</span>';
+    const swiftIco = '';
     let h = '<div class="kicker">Ashwalk &middot; after the Slagfields</div><h2>The Ashwalk</h2>' +
-      '<p class="lead">' + (res.unbroken ? 'Not a scratch on the hull.' : 'The hull is dented, but it held.') + ' The vent sets you right.</p>' +
+      '<p class="lead">' + (res.unbroken ? 'Not a scratch on the hull. ' : '') + 'Vent mended. Cinders banked.</p>' +
       '<div class="sum"><span>Time <b>' + U.fmtTime(res.time) + '</b></span><span>Kills <b>' + res.kills + '</b></span>' +
       '<span>Cinders banked <b>+' + res.cindersHeld + '</b></span><span>Total <b>' + res.totalCinders + '</b></span></div>';
     if (res.bpDelivered) h += '<p class="lead" style="color:#ffd27a">Delivered to the coal-bed: blueprint for the ' + esc(G.bpName(res.bpDelivered)) + '. It will be waiting at the Anvil.</p>';
@@ -338,11 +338,11 @@
     // vaults
     h += '<p class="foot" style="margin-top:12px">Vaults</p>';
     const swiftOpen = res.swift;
-    h += '<div class="row ' + (swiftOpen ? '' : 'locked') + '"><div><div class="rt">' + swiftIco + 'Swift</div><div class="rs">' +
+    h += '<div class="row ' + (swiftOpen ? '' : 'locked') + '"><div><div class="rt">Swift vault</div><div class="rs">' +
       (swiftOpen ? 'You arrived in ' + U.fmtTime(res.time) + ' &mdash; inside the ' + U.fmtTime(D.SWIFT_BELL) + ' bell.' : 'The bell rang at ' + U.fmtTime(D.SWIFT_BELL) + '. You were ' + U.fmtTime(res.time - D.SWIFT_BELL) + ' late.') + '</div></div>' +
       (swiftOpen ? (state.swift ? '<span class="lc-s">opened</span>' : '<button class="btn sm primary" id="v-swift">Open</button>') : '<span class="lc-s">sealed</span>') + '</div>';
     const unOpen = res.unbroken;
-    h += '<div class="row ' + (unOpen ? '' : 'locked') + '"><div><div class="rt"><span class="tag">Unbroken vault</span>Unbroken</div><div class="rs">' +
+    h += '<div class="row ' + (unOpen ? '' : 'locked') + '"><div><div class="rt">Unbroken vault</div><div class="rs">' +
       (unOpen ? 'You took no hits in the Slagfields.' : 'Something got through. Not one hit is the price.') + '</div></div>' +
       (unOpen ? (state.unbroken ? '<span class="lc-s">opened</span>' : '<button class="btn sm primary" id="v-unbroken">Open</button>') : '<span class="lc-s">sealed</span>') + '</div>';
 
@@ -368,7 +368,7 @@
       }
     }
 
-    h += '<div class="btnrow"><button class="btn primary" id="s-return">Return to the Forge</button></div>';
+    h += '<div class="btnrow sticky"><button class="btn primary" id="s-return">Return to the Forge</button></div>';
     openSheet(h);
 
     onAll('[data-mask]', (e, n) => { G.applyMask(n.getAttribute('data-mask')); state.maskPicked = true; drawAshExit(res, state); });
@@ -418,10 +418,10 @@
     if (info.bpLost) lost.push('the blueprint for the ' + G.bpName(info.bpLost));
     if (lost.length) h += '<p style="color:#ff8a6a">Lost with the hull: ' + esc(lost.join(' and ')) + '.</p>';
     h += '<div class="sum"><span>Time <b>' + U.fmtTime(info.time) + '</b></span><span>Rooms <b>' + info.room + '/' + info.rooms + '</b></span><span>Kills <b>' + info.kills + '</b></span></div>';
-    h += '<div class="btnrow">' +
+    h += '<div class="btnrow sticky">' +
       (killerDef ? '<button class="btn primary" id="r-quench">Drill it in the Quench</button>' : '') +
       '<button class="btn ' + (killerDef ? 'ghost' : 'primary') + '" id="r-forge">Back to the Forge</button></div>' +
-      '<p class="foot">The Quench has no stakes. Learn the tell there instead of on the way down.</p>';
+      '<p class="foot">No stakes in the Quench &mdash; learn the tell there, not on the way down.</p>';
     openSheet(h);
     on('#r-quench', () => { closeSheet(true); G.afterRecap('quench'); });
     on('#r-forge', () => { closeSheet(true); G.afterRecap('forge'); });
@@ -525,10 +525,24 @@
     }
   }
 
-  // ---------------------------------------------------------------- resize / rotate
-  UI.onResize = function () {
-    const portrait = window.innerHeight > window.innerWidth * 1.02;
-    el.rotate.classList.toggle('hide', !portrait);
+  // ---------------------------------------------------------------- layout: always sideways.
+  // A portrait-locked phone keeps the viewport portrait, so the whole app is rotated 90deg (CSS) and fills the screen.
+  UI.rotated = false;
+  UI.layout = function () {
+    const w = window.innerWidth, h = window.innerHeight;
+    const force = h > w * 1.02;
+    UI.rotated = force;
+    document.getElementById('app').classList.toggle('force-land', force);
+    el.cv.style.cssText = '';
+    el.stickzone.style.top = '0px';
+    el.forgehint.style.bottom = ''; el.forgehint.style.top = '';
+  };
+  UI.onResize = function () { UI.layout(); };
+
+  // pointer client coords -> app coords (undo the 90deg rotation: screen (sx,sy) = (W - y, x))
+  UI.pt = function (e) {
+    if (UI.rotated) return { x: e.clientY, y: window.innerWidth - e.clientX };
+    return { x: e.clientX, y: e.clientY };
   };
 
   // ---------------------------------------------------------------- boot
@@ -554,14 +568,18 @@
     // tapping the canvas on the right half can also poke a forge station
     el.cv.addEventListener('pointerdown', e => {
       if (G.mode !== 'forge') return;
-      const r = el.cv.getBoundingClientRect();
-      tapForgeAt(e.clientX - r.left, e.clientY - r.top);
+      const q = UI.pt(e);
+      tapForgeAt(q.x, q.y);
     });
     // kill browser gestures
     ['gesturestart', 'gesturechange', 'gestureend', 'contextmenu', 'dblclick', 'selectstart'].forEach(ev =>
       document.addEventListener(ev, e => e.preventDefault(), { passive: false })
     );
     document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
+    window.addEventListener('resize', () => { AW.Game.resize(); });
+    window.addEventListener('orientationchange', () => setTimeout(() => AW.Game.resize(), 160));
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => AW.Game.resize());
 
     G.init(el.cv);
     UI.onResize();

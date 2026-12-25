@@ -1,0 +1,95 @@
+# Ashwright — the plan
+
+A short, ordered map of what is built, what is next, and where everything lives. Read this after `README.md`, or on its own if you are picking the project back up cold.
+
+## 1. The game in one paragraph
+
+A touch-first, landscape-only browser action roguelite: you are an ember wearing a hull of scrap, you go down through rooms assembled fresh every run, and when the hull breaks you drift home to the Forge. Cinders bank only at an Ashwalk (a safe room after the stratum), blueprints must be carried out and smelted at the Anvil, and the Ledger / Quench turn every death into something you can read or practise. Dead Cells is the reference for structure and feel; the fiction, the Forge hub and the teaching suite are ours.
+
+## 2. Where it stands (end of 2026-12-24)
+
+Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not yet verified on a real iPhone.**
+
+- [x] Full loop: walkable Forge → Lift → Ashwalk (Threshold: heal + 1-of-3 mask) → 6-room stratum (start, 3 combat, elite, exit; some rooms hold a chest) → Ashwalk (bank, deliver, Swift + Unbroken vaults, Whetstone, Mask Rack) → Forge → Anvil
+- [x] Combat: 8 weapons (2 slots, tap the weapon chip to swap), 6 skills, roll with i-frames, input buffering, hitstop/shake/knockback, crits (Afterburn)
+- [x] 13 Masks, 22 blueprints (every non-starter weapon/skill/mask has one), Ledger, Quench, Ember-Sight
+- [x] 4 enemies sharing one tell vocabulary (glint / orb / ring, red flash at the peak of the wind-up), incl. the Ironbound elite
+- [x] Touch controls (dynamic stick, STRIKE/ROLL/SKILL) + keyboard; forced-landscape rotation so it works with rotation lock on
+- [x] Art pass calibrated against real Dead Cells frames; camera centres the player
+- [x] Synthesised SFX, off by default (Menu → Sound)
+- [ ] Sound reviewed by ear
+- [ ] Real iPhone pass (notch, safe areas, touch feel, frame rate)
+
+## 3. How to run it
+
+- **Play:** https://arctic-flame105.github.io/ashwright/ (GitHub Pages, built from `main`; a push goes live in ~1 min). Add to Home Screen on the phone.
+- **Local:** `python3 -m http.server 8765` in the repo root, open `http://localhost:8765/`. No build step, no dependencies, no assets.
+- **Wipe a save:** Menu (☰) → Reset all progress. Save key: `localStorage['ashwright_save_v1']`.
+- **Tests:** none automated. Browser checks have been done by hand: load with a clean save, walk to the Lift with the stick, descend, pick a mask, clear room 1, check `window.__errs` empty. There is also a dev pattern of calling `AW.Game.step(1/60)` in a loop from the console — remember `AW.In.endFrame()` after each step.
+
+## 4. Repo map
+
+| File | Lines | What is in it |
+|---|---|---|
+| `index.html` | ~55 | canvas + DOM HUD / sheets / touch controls |
+| `style.css` | ~220 | dark UI theme, HUD, touch buttons, sheet layouts, forced-landscape rotation |
+| `js/core.js` | ~130 | `AW.U` helpers, seeded RNG, save/load, `AW.Snd` + `AW.sfx` (WebAudio, no files), `AW.In` input state |
+| `js/data.js` | ~330 | **all content and numbers**: weapons, skills, masks, blueprints, enemies + their attacks, 14 room tiles (32×10 ASCII), station text, tuning constants |
+| `js/gen.js` | ~80 | stratum plan → picks a hand-made tile per room purpose → assigns enemy types to anchors |
+| `js/game.js` | ~1750 | simulation + drawing in one file, in this order: state → forge → run lifecycle → rooms → masks/gear → quench → death → player → player combat → pickups/fires/projectiles → hurting the player → enemies → room state → main step → canvas/loop → camera → drawing (backdrop, wall, mist, tiles, props, embers, world, player, enemies, tells, forge) |
+| `js/ui.js` | ~600 | touch stick + buttons, keyboard, HUD updater, every sheet (stations, Ashwalk entry/exit, chest, recap, menu, intro), layout (landscape vs rotated) |
+| `PLAN.md` | this | state, roadmap, recipes, known rough edges |
+
+`game.js` is the big one. If it gets in the way, splitting the drawing half into `js/draw.js` is the obvious first refactor (export `AW.Draw`, keep sim in `game.js`); nothing depends on the exact file layout except the script order in `index.html`.
+
+## 5. Recipes (how to add things)
+
+All content edits start in `js/data.js`.
+
+- **Weapon (melee):** add `weapons.<id>` with `name`, `desc`, and `combo: [{windup, active, recover, reach, h, dmg, knock, step, stagger?, pull?, both?}]`. `both: true` hits behind you too (flail). Melee needs no code.
+- **Weapon (thrown):** set `ranged: true`, and give the combo entry a `throw: {dmg, speed, gravity, bounce, type}` — `type: 'axe'` (spins, bounces) or `'arrow'` (flat, fast). See `spawnAxe` / `updateProjectiles` in `game.js`.
+- **Skill:** add `skills.<id>` (`cd`, `desc` + its numbers), then a branch in `useSkill()` in `game.js`. Reusable pieces: `hitEnemy(e, dmg, knock, dir, stagger, pull, p, isSkill)`, `ringFx(x,y,r,color)`, `G.projs.push({type:'pot'|'ember'|...})`, `p.wardT`, `G.totems`.
+- **Mask:** add `masks.<id>` with `desc`; hook it where the effect lives: `hasMask('id')` is already used for `sprint`, `glass` (`dmgMul` + `applyMask` hp), `swiftroll` (`startRoll`), `thorns` (`hurtPlayer`), `deepbank` (`reachAshwalk`), `huntersmark` (blueprint roll in `onEnemyKilled`), `gleaner`, `slagskin`, `longarm`, `feast`, `quickbellows`, `afterburn`, `trail`.
+- **Blueprint:** add `blueprints.bp_<id>` = `{kind: 'weapon'|'skill'|'mask', ref, cost, carriers: [enemyType...], where: 'a Slagspitter'}`. The Ledger, Anvil, Ember-Sight and drop rolls all read from this list — nothing else to wire.
+- **Enemy:** add `enemies.<id>` (hp, speed, w, h, poise, cinder, spark, lore, attacks). Each attack needs a `tell` (`glint` | `orb` | `ring`) and a `name`; if its shape is new, add a branch in `strikeTick()` (and a drawing in `drawEnemy`). Add its id to the `enemyFor()` pool in `gen.js` if it should spawn.
+- **Room tile:** add an ASCII block to `tiles` (32 cols × 10 rows; rows 8–9 are solid ground). `#` solid, `=` one-way platform, `p` player start, `e` enemy anchor, `E` elite, `c` chest, `x` exit door. Give it the right `tags` (`start`, `combat`, `elite`, `exit`). Validate widths with the one-liner in §3-style node checks if unsure.
+- **Numbers to tune:** `SWIFT_BELL` (150 s), `VAULT_CINDERS` (12), `START_HP` (100), `ROOM_COUNT` (6), plus the balance block at the bottom of the skill `ashwright-game-dev`.
+
+## 6. The plan, in order
+
+**Step A — feel and finish (small, do first).**
+1. Real-iPhone pass: forced-landscape sanity (holding it with the notch on the left/right), thumb reach of the three buttons, frame rate.
+2. Attack poses: the hero currently only shows a swoosh; add 2-3 frame wind-up/strike poses (procedural, in `drawPlayer`). Same for one enemy telegraph pose.
+3. Foreground layer: a few dark blurred silhouettes (chains, railing, rubble) at parallax ~1.2 for depth.
+4. Turn on sound and play a full run by ear; tune volumes in `AW.sfx`.
+5. Title screen (the intro sheet is doing this job for now).
+
+**Step B — 0.2: the two things that make runs different.**
+1. **Hull-swap**: hold STRIKE on an elite's last ~15% HP → prompt appears → you abandon your hull and wear the elite's for the rest of its life (heavy slam, charge). Needs: an elite hull definition, swap prompt UI (one button, big), and the elite to be swappable — the Ironbound already has its moveset separate in data.
+2. **Kiln + Heat**: the Kiln opens in the Forge after the first Ironbound kill; cinders buy gear-quality odds (a second permanent sink). Heat 0–5 toggled at the Lift; beating the Ironbound at your current max Heat drops a Coal for the next tier. Higher Heat: fountains shrank, enemies hit harder, cinders ×2/×3.
+
+**Step C — 0.3: more dungeon.**
+1. Second stratum (working name: **The Cinder Vats**) with its own tiles and two new enemies; a real boss at the end (the Ironbound becomes a mid-stratum elite).
+2. Fixed world graph with route branches (two ways down, different loot) — generation becomes a graph, not a line.
+3. **The Lift** only descends as deep as you have been; starting at stratum 2 costs you stratum 1's loot.
+
+**Step D — 0.4: knowledge as power.**
+1. Runes (permanent traversal keys) opening branch rooms and a cracked-wall secret in the Forge.
+2. Map Table in the Forge that fills in over runs.
+3. More room-tile variants per purpose (target ≥ 3 per tag) so runs repeat less.
+
+**Step E — later.**
+Daily seeded run; outfits for the hull; a second skill slot; more enemies per stratum.
+
+## 7. Open questions for the owner
+
+- Names: weapon/skill/mask names were invented by the assistant — say which to rename.
+- A build with no mask slot? (Currently every run gets up to 3 masks, one per Ashwalk visit.)
+- Is Heat as "0–5 difficulty toggles" the right shape, or do you want a single "deeper = harder" run that just keeps going?
+
+## 8. Known rough edges
+
+- Enemy and hero animations are single poses plus a swoosh — the biggest remaining "not Dead Cells yet" gap.
+- The HUD's mask line is text; no icons.
+- Dying in the Quench resets the tank but keeps the practice timer running; harmless.
+- Sheet content is rebuilt with `innerHTML` on each re-render (fine for now; if a list ever gets long, restore scroll position like the Tiny Town notes say).

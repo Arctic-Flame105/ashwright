@@ -12,7 +12,7 @@
     mode: 'forge', paused: false, t: 0, freeze: 0, shakeAmt: 0,
     canvas: null, ctx: null, dpr: 1, viewW: 960, viewH: 400, camX: 0, camXTarget: 0,
     meta: null, run: null, room: null, enemies: [], projs: [], pickups: [], particles: [], texts: [], fires: [],
-    player: null, eid: 1, forge: null, dieT: 0, dieInfo: null, quenchId: null, quenchT: 0, lastTs: 0, acc: 0,
+    player: null, eid: 1, forge: null, dieT: 0, dieInfo: null, quenchId: null, quenchT: 0, lastTs: 0, acc: 0, totems: [],
     screenFlash: 0, emberT: 0, vig: null
   };
 
@@ -23,7 +23,7 @@
       x: x, y: y, vx: 0, vy: 0, w: 26, h: 38, face: 1, onGround: false, onPlatform: false, platformStand: false,
       state: 'idle', t: 0, swing: 0, swingDef: null, swung: false, hitSet: new Set(), comboNext: 0, comboT: 0,
       rollDir: 1, rollCD: 0, invuln: 0, flash: 0, dropT: 0, coyote: 0, trailT: 0, stepT: 0,
-      bufAtk: 0, bufRoll: 0, bufSkill: 0
+      bufAtk: 0, bufRoll: 0, bufSkill: 0, wardT: 0
     };
   }
   function toast(msg) { if (AW.UI && AW.UI.toast) AW.UI.toast(msg); }
@@ -108,7 +108,7 @@
   function loadRoom(i) {
     const run = G.run, room = run.rooms[i];
     G.room = room;
-    G.enemies = []; G.projs = []; G.pickups = []; G.fires = []; G.particles = []; G.texts = [];
+    G.enemies = []; G.projs = []; G.pickups = []; G.fires = []; G.particles = []; G.texts = []; G.totems = [];
     room.bpDropped = false;
     if (!room.props) room.props = makeProps((run.seed ^ (i * 7919 + 17)) >>> 0);
     const p = G.player;
@@ -158,7 +158,9 @@
       cindersHeld: run.cindersHeld, bpDelivered: null, totalCinders: 0
     };
     if (run.carried) { m.blueprints[run.carried].found = true; m.stats.blueprintsDelivered++; res.bpDelivered = run.carried; }
-    m.cinders += run.cindersHeld; m.totalCinders += run.cindersHeld;
+    const banked = hasMask('deepbank') ? Math.round(run.cindersHeld * 1.3) : run.cindersHeld;
+    res.cindersHeld = banked;
+    m.cinders += banked; m.totalCinders += banked;
     res.totalCinders = m.cinders;
     if (m.bestTime == null || run.t < m.bestTime) m.bestTime = run.t;
     run.cindersHeld = 0; run.carried = null;
@@ -205,6 +207,7 @@
   G.applyMask = function (id) {
     if (!G.run || G.run.masks.indexOf(id) >= 0) return;
     G.run.masks.push(id);
+    if (id === 'glass') { G.run.maxhp = Math.max(40, G.run.maxhp - 20); G.run.hp = Math.min(G.run.hp, G.run.maxhp); }
     AW.sfx('unlock');
     toast('Mask: ' + D.masks[id].name);
   };
@@ -325,6 +328,7 @@
     p.rollCD = Math.max(0, p.rollCD - dt);
     p.flash = Math.max(0, p.flash - dt);
     p.coyote = Math.max(0, p.coyote - dt);
+    p.wardT = Math.max(0, p.wardT - dt);
     p.dropT = Math.max(0, p.dropT - dt);
     p.bufAtk = Math.max(0, p.bufAtk - dt); p.bufRoll = Math.max(0, p.bufRoll - dt); p.bufSkill = Math.max(0, p.bufSkill - dt);
     if (combat) {
@@ -346,7 +350,7 @@
     } else if (p.state === 'attack') {
       updateAttack(dt, p);
     } else {
-      const target = mx * SPEED, acc = p.onGround ? 2600 : 1500;
+      const target = mx * SPEED * (hasMask('sprint') ? 1.2 : 1), acc = p.onGround ? 2600 : 1500;
       p.vx += clamp(target - p.vx, -acc * dt, acc * dt);
       if (Math.abs(mx) > 0.25) p.face = sgn(mx);
       if (combat && (p.bufAtk > 0 || In.held.attack)) {
@@ -419,7 +423,7 @@
   // ---------------------------------------------------------------- player combat
   function curWeapon() { const run = G.run; const ref = (run && run.weapons[run.curW]) || 'cleaver'; return { ref: ref, def: D.weapons[ref] }; }
   function reachMul() { return hasMask('longarm') ? 1.22 : 1; }
-  function dmgMul() { return (1 + 0.15 * ((G.run && G.run.wb) || 0)); }
+  function dmgMul() { return (1 + 0.15 * ((G.run && G.run.wb) || 0)) * (hasMask('glass') ? 1.3 : 1); }
 
   function startSwing(idx, p) {
     const w = curWeapon(), combo = w.def.combo;
@@ -445,9 +449,12 @@
     }
     if (!w.def.ranged && p.swung && p.t <= activeEnd) {
       const hb = playerHitbox(p, s);
+      const hbs = [hb];
+      if (s.both) hbs.push({ x: p.face > 0 ? p.x - 2 - (s.reach || 80) * reachMul() : p.x + 2, y: hb.y, w: hb.w, h: hb.h });
       for (const e of G.enemies) {
         if (e.hp <= 0 || p.hitSet.has(e.id)) continue;
-        if (U.aabb(hb, enemyBox(e))) {
+        const eb = enemyBox(e);
+        if (hbs.some(b => U.aabb(b, eb))) {
           p.hitSet.add(e.id);
           hitEnemy(e, s.dmg * dmgMul(), s.knock || 0, p.face, s.stagger, s.pull, p);
         }
@@ -466,7 +473,7 @@
     p.state = 'roll'; p.t = 0;
     p.rollDir = Math.abs(In.move.x) > 0.3 ? sgn(In.move.x) : p.face;
     p.face = p.rollDir;
-    p.rollCD = 0.42; p.invuln = Math.max(p.invuln, 0.24); p.vy = 0; p.trailT = 0;
+    p.rollCD = 0.42 * (hasMask('swiftroll') ? 0.65 : 1); p.invuln = Math.max(p.invuln, 0.24); p.vy = 0; p.trailT = 0;
     AW.sfx('roll');
   }
 
@@ -482,11 +489,40 @@
     } else if (run.skill === 'kiln') {
       G.projs.push({ type: 'pot', x: p.x + p.face * 18, y: p.y - 30, vx: p.face * 320, vy: -260, dmg: def.dmg * dmgMul(), radius: def.radius, knock: def.knock, from: 'player', life: 3, r: 9 });
       AW.sfx('swing');
+    } else if (run.skill === 'sparkfall') {
+      const cy = p.y - 26;
+      for (const e of G.enemies) if (e.hp > 0 && U.dist2(p.x, cy, e.x, e.y - e.h / 2) < Math.pow(def.radius + e.w / 3, 2)) hitEnemy(e, def.dmg * dmgMul(), def.knock, sgn(e.x - p.x) || p.face, true, 0, p, true);
+      for (let i = 0; i < 26; i++) { const a = rnd(0, 6.283), sp = rnd(160, 520); addP({ x: p.x, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.6 - 60, life: rnd(0.25, 0.5), max: 0.5, size: rnd(2, 4.5), color: i % 2 ? '#ffcf7a' : '#ff8a2a', grav: 420 }); }
+      ringFx(p.x, p.y, def.radius, '#ffb347'); shake(6); hitstop(0.05); AW.sfx('breath');
+    } else if (run.skill === 'emberdash') {
+      const dir = p.face, from = p.x; let to = from, steps = Math.round(def.dist / 10);
+      for (let i = 0; i < steps; i++) {
+        const nx = clamp(to + dir * 10, 24, ROOM_W - 24);
+        const c = Math.floor((nx + dir * 11) / TILE), r0 = Math.floor((p.y - p.h + 6) / TILE), r1 = Math.floor((p.y - 4) / TILE);
+        let blocked = false; for (let r = r0; r <= r1; r++) if (gridAt(c, r) === '#') blocked = true;
+        if (blocked) break; to = nx;
+      }
+      const sweep = { x: Math.min(from, to) - 16, y: p.y - p.h - 8, w: Math.abs(to - from) + 32, h: p.h + 14 };
+      for (const e of G.enemies) if (e.hp > 0 && U.aabb(sweep, enemyBox(e))) hitEnemy(e, def.dmg * dmgMul(), def.knock, dir, true, 0, p, true);
+      for (let k = 0; k <= 12; k++) addP({ x: from + (to - from) * k / 12, y: p.y - 22 + rnd(-10, 10), vx: -dir * rnd(40, 180), vy: rnd(-60, 20), life: rnd(0.25, 0.5), max: 0.5, size: rnd(2, 5), color: k % 2 ? '#ffd27a' : '#ff8a2a', grav: 0 });
+      p.x = to; p.invuln = Math.max(p.invuln, 0.45); p.vx = dir * 120;
+      shake(6); hitstop(0.05); AW.sfx('roll');
+    } else if (run.skill === 'ward') {
+      p.wardT = def.dur;
+      for (const e of G.enemies) if (e.hp > 0 && Math.abs(e.x - p.x) < def.radius + e.w / 2) hitEnemy(e, def.dmg * dmgMul(), def.knock, sgn(e.x - p.x) || p.face, true, 0, p, true);
+      ringFx(p.x, p.y, def.radius, '#ffd27a');
+      for (let i = 0; i < 14; i++) { const a = rnd(0, 6.283); addP({ x: p.x + Math.cos(a) * 30, y: p.y - 30 + Math.sin(a) * 24, vx: Math.cos(a) * 60, vy: -40, life: 0.6, max: 0.6, size: 3, color: '#ffe0a0', grav: 0 }); }
+      shake(5); AW.sfx('unlock');
+    } else if (run.skill === 'totem') {
+      G.totems.push({ x: p.x + p.face * 26, y: GROUND, t: def.dur, cd: 0.25, dmg: def.dmg * dmgMul() });
+      burst(p.x + p.face * 26, GROUND - 10, 10, '#ffb347', 200);
+      AW.sfx('chest');
     }
   }
 
   function spawnAxe(p, th) {
-    G.projs.push({ type: 'axe', x: p.x + p.face * 20, y: p.y - 24, vx: p.face * th.speed, vy: -120, dmg: th.dmg * dmgMul(), from: 'player', life: 1.1, r: 12, bounces: th.bounce || 0, spin: 0, hit: new Set(), reach: th.reach });
+    const type = th.type || 'axe';
+    G.projs.push({ type: type, x: p.x + p.face * 20, y: p.y - 26, vx: p.face * th.speed, vy: type === 'arrow' ? 0 : -120, dmg: th.dmg * dmgMul(), from: 'player', life: type === 'arrow' ? 1.4 : 1.1, r: type === 'arrow' ? 10 : 12, bounces: th.bounce || 0, spin: 0, hit: new Set(), reach: th.reach });
     AW.sfx('swing');
   }
 
@@ -533,7 +569,7 @@
         const b = D.blueprints[id];
         if (b.carriers.indexOf(e.type) >= 0 && !m.blueprints[id].found && !m.blueprints[id].smelted) cands.push(id);
       }
-      if (cands.length && (def.elite || Math.random() < 0.24)) {
+      if (cands.length && (def.elite || Math.random() < (hasMask('huntersmark') ? 0.72 : 0.24))) {
         G.room.bpDropped = true;
         dropPickup('bp', e.x, e.y - e.h * 0.6, U.pick(Math.random, cands));
       }
@@ -599,6 +635,8 @@
       b.t = (b.t || 0) + dt; b.life -= dt;
       if (b.type === 'axe') { b.vy += 520 * dt; b.spin += dt * 18; }
       else if (b.type === 'pot') { b.vy += 900 * dt; }
+      else if (b.type === 'arrow') { b.spin = 0; }
+      else if (b.type === 'ember') { if (Math.random() < 0.5) addP({ x: b.x, y: b.y, vx: rnd(-20, 20), vy: rnd(-20, 20), life: 0.22, max: 0.22, size: 2.2, color: '#ffb347', grav: 0 }); }
       b.x += b.vx * dt; b.y += b.vy * dt;
       // ground
       if (b.y > GROUND - 8) {
@@ -644,6 +682,7 @@
     if (p.invuln > 0 || p.state === 'dead') return;
     let d = dmg;
     if (G.mode === 'run' && hasMask('slagskin')) d *= 0.85;
+    if (p.wardT > 0) d *= 0.4;
     d = Math.round(d * 10) / 10;
     run.hp = Math.max(0, run.hp - d); p.hp = run.hp;
     p.invuln = 0.75; p.flash = 0.25;
@@ -654,6 +693,11 @@
     AW.sfx('hurt');
     addText(p.x, p.y - 56, Math.round(d), '#ff6a55', false);
     burst(p.x, p.y - 24, 8, '#ff6a55', 200);
+    if (G.mode === 'run' && hasMask('thorns')) {
+      let near = null, nd = 105 * 105;
+      for (const e of G.enemies) { if (e.hp <= 0) continue; const d2 = U.dist2(p.x, p.y - 20, e.x, e.y - e.h * 0.5); if (d2 < nd) { nd = d2; near = e; } }
+      if (near) hitEnemy(near, 12, 160, sgn(near.x - p.x) || 1, false, 0, null, true);
+    }
     if (run.hp <= 0) {
       if (G.mode === 'quench') {
         // practice tank: just a hard reset, no stakes
@@ -808,6 +852,24 @@
     for (let i = 0; i < 6; i++) addP({ x: x + rnd(-r * 0.5, r * 0.5), y: y, vx: rnd(-30, 30), vy: -rnd(60, 140), life: 0.5, max: 0.5, size: rnd(5, 9), color: '#3a2a20', grav: 60 });
   }
 
+  function updateTotems(dt) {
+    for (const q of G.totems) {
+      q.t -= dt; q.cd -= dt;
+      if (q.cd <= 0) {
+        let best = null, bd = 330 * 330;
+        for (const e of G.enemies) { if (e.hp <= 0) continue; const d = U.dist2(q.x, q.y - 36, e.x, e.y - e.h * 0.5); if (d < bd) { bd = d; best = e; } }
+        if (best) {
+          q.cd = 0.42;
+          const sy = q.y - 34, sx = q.x + 8, tx = best.x, ty = best.y - best.h * 0.55;
+          const dx = tx - sx, dy = ty - sy, len = Math.hypot(dx, dy) || 1;
+          G.projs.push({ type: 'ember', x: sx, y: sy, vx: dx / len * 470, vy: dy / len * 470, dmg: q.dmg, from: 'player', life: 1.2, r: 8, hit: new Set() });
+          AW.sfx('spark');
+        }
+      }
+    }
+    G.totems = G.totems.filter(q => q.t > 0);
+  }
+
   // ---------------------------------------------------------------- room state
   function checkRoomState() {
     const room = G.room, p = G.player, run = G.run;
@@ -871,6 +933,7 @@
     updateProjectiles(dt);
     updatePickups(dt);
     updateFires(dt);
+    updateTotems(dt);
     if (G.mode === 'run') checkRoomState();
     if (G.mode === 'quench' && G.quenchT > 0) { G.quenchT -= dt; if (G.quenchT <= 0) resetQuench(); }
   }
@@ -884,6 +947,7 @@
 
   // ---------------------------------------------------------------- canvas / loop
   G.resize = function () {
+    if (AW.UI && AW.UI.layout) AW.UI.layout();
     const cv = G.canvas;
     G.dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = cv.clientWidth || window.innerWidth, h = cv.clientHeight || window.innerHeight;
@@ -1268,6 +1332,17 @@
       ctx.fillStyle = 'rgba(255,110,30,' + (0.35 * a) + ')'; ctx.fillRect(f.x - 17, f.y - 22, 34, 24);
       ctx.fillStyle = 'rgba(255,190,90,' + (0.55 * a) + ')'; ctx.fillRect(f.x - 9, f.y - 14, 18, 14);
     }
+    // totems
+    for (const q of G.totems) {
+      const bob = Math.sin(G.t * 4 + q.x) * 1.5;
+      const tg = ctx.createRadialGradient(q.x, q.y - 22, 2, q.x, q.y - 22, 42);
+      tg.addColorStop(0, 'rgba(255,150,60,.32)'); tg.addColorStop(1, 'rgba(255,140,60,0)');
+      ctx.fillStyle = tg; ctx.beginPath(); ctx.arc(q.x, q.y - 22, 42, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#1c2a36'; ctx.fillRect(q.x - 9, q.y - 30, 18, 30);
+      ctx.fillStyle = '#2c4053'; ctx.fillRect(q.x - 12, q.y - 34, 24, 6);
+      ctx.fillStyle = 'rgba(255,170,90,.5)'; ctx.fillRect(q.x - 12, q.y - 34, 24, 2);
+      ctx.fillStyle = '#ffcf7a'; ctx.fillRect(q.x - 4, q.y - 25 + bob, 8, 9);
+    }
     // pickups
     for (const k of G.pickups) drawPickup(ctx, k);
     // enemies
@@ -1337,6 +1412,16 @@
       ctx.fillStyle = '#5a3a22'; ctx.beginPath(); ctx.arc(0, 0, 9, 0, 6.3); ctx.fill();
       ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(0, -4, 4, 0, 6.3); ctx.fill();
       ctx.restore();
+    } else if (b.type === 'arrow') {
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(Math.atan2(b.vy, b.vx));
+      ctx.strokeStyle = '#ffe6c4'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(8, 0); ctx.stroke();
+      ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(6, -4.5); ctx.lineTo(6, 4.5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,150,70,.55)'; ctx.fillRect(-24, -3, 9, 2); ctx.fillRect(-24, 1, 9, 2);
+      ctx.restore();
+    } else if (b.type === 'ember') {
+      const g = ctx.createRadialGradient(b.x, b.y, 1, b.x, b.y, 14);
+      g.addColorStop(0, 'rgba(255,240,200,1)'); g.addColorStop(0.4, 'rgba(255,160,70,.9)'); g.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, 14, 0, 6.3); ctx.fill();
     }
   }
 
