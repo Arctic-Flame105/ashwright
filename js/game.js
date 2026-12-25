@@ -1188,10 +1188,15 @@
 
   function measureCanvas() {
     const cv = G.canvas;
-    G._pausedDrawn = false; // a resize clears the canvas, so a paused scene must be redrawn once
     G.dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = cv.clientWidth || window.innerWidth, h = cv.clientHeight || window.innerHeight;
-    cv.width = Math.round(w * G.dpr); cv.height = Math.round(h * G.dpr);
+    const pw = Math.round(w * G.dpr), ph = Math.round(h * G.dpr);
+    // Assigning cv.width/height CLEARS the canvas. On iOS the cleared buffer can be presented for one
+    // frame before the next rAF repaint (a black flash over the whole scene while the DOM UI stays).
+    // So only touch the size when it actually changed, and repaint in the same task when we do.
+    if (cv.width === pw && cv.height === ph && G.vig) return;
+    G._pausedDrawn = false; // a resize clears the canvas, so a paused scene must be redrawn once
+    cv.width = pw; cv.height = ph;
     const s = Math.max(cv.width / ROOM_W, cv.height / VIEW_H);
     G.viewW = cv.width / s; G.viewH = cv.height / s;
     G.scale = s;
@@ -1199,6 +1204,8 @@
       cv.width / 2, cv.height * 0.56, Math.max(cv.width, cv.height) * 0.80);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(0.62, 'rgba(0,0,0,.16)'); vg.addColorStop(1, 'rgba(8,5,4,.62)');
     G.vig = vg;
+    // repaint now (same task) so the just-cleared buffer is never shown empty
+    if (G._ready) { try { G.draw(); } catch (err) { /* loop reports it */ } }
   }
 
   G.init = function (canvas) {
@@ -1210,6 +1217,7 @@
     if (AW.Snd) AW.Snd.setOn(!!G.meta.sound);
     G.resize();
     G.initForge();
+    G._ready = true;
     G.lastTs = 0; G.acc = 0;
     requestAnimationFrame(loop);
     if (AW.UI && AW.UI.onForge) AW.UI.onForge();
@@ -1884,6 +1892,59 @@
     }
     ctx.restore();
   }
+  // ---- station-sheet thumbnails (painted onto small canvases in the DOM sheets) ----
+  // one gear icon into a caller's context (Lift cards, Anvil paper)
+  G.drawGear = function (ctx, kind, x, y, s, owned) { drawGearIcon(ctx, kind, x, y, s, owned); };
+  // the wall rack as one strip: rail, pegs, one icon per item, the ones you keep lit
+  G.drawRackStrip = function (canvas) {
+    const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    const list = [];
+    for (const id in D.weapons) list.push({ kind: 'weapon', id: id, owned: !!D.weapons[id].starter || smeltedFor('weapon', id) });
+    for (const id in D.skills) list.push({ kind: 'skill', id: id, owned: !!D.skills[id].starter || smeltedFor('skill', id) });
+    for (const id in D.masks) list.push({ kind: 'mask', id: id, owned: !!D.masks[id].starter || smeltedFor('mask', id) });
+    const y = 7;
+    ctx.fillStyle = 'rgba(4,7,10,.5)'; ctx.fillRect(0, y + 6, w, 6);
+    ctx.fillStyle = '#3a2a1c'; ctx.fillRect(0, y, w, 6);
+    ctx.fillStyle = '#6e5438'; ctx.fillRect(0, y, w, 2);
+    const n = list.length, gap = (w - 24) / Math.max(1, n - 1);
+    for (let i = 0; i < n; i++) {
+      const px = 12 + i * gap, it = list[i];
+      ctx.fillStyle = '#2a1c13'; ctx.fillRect(px - 1, y + 2, 2, 7);
+      if (it.owned) {
+        const g = ctx.createRadialGradient(px, y + 20, 1, px, y + 20, 16);
+        g.addColorStop(0, 'rgba(255,196,120,.42)'); g.addColorStop(1, 'rgba(255,150,60,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, y + 20, 16, 0, 6.3); ctx.fill();
+      }
+      drawGearIcon(ctx, it.kind, px, y + 20, 0.92, it.owned);
+    }
+  };
+  // an enemy posed for a portrait canvas (feet at the bottom, transparent background) — same shapes as in play
+  const ENEMY_BOX = { scrap: { cx: 3, w: 34, h: 54 }, spitter: { cx: 4, w: 42, h: 44 }, hound: { cx: 2, w: 48, h: 40 }, ironbound: { cx: 3, w: 66, h: 94 } };
+  G.portrait = function (type, canvas, opts) {
+    opts = opts || {};
+    const box = ENEMY_BOX[type]; if (!box) return;
+    const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    const s = Math.min((w * 0.78) / box.w, (h * 0.82) / box.h);
+    const accRGB = ({ scrap: '255,233,192', spitter: '182,255,106', hound: '255,106,58', ironbound: '255,154,58' })[type];
+    if (opts.glow !== false) {
+      const gy = h * 0.5, gr = Math.max(w, h) * 0.55;
+      const g0 = ctx.createRadialGradient(w / 2, gy, 2, w / 2, gy, gr);
+      g0.addColorStop(0, 'rgba(' + accRGB + ',' + (opts.glowA == null ? 0.24 : opts.glowA) + ')'); g0.addColorStop(1, 'rgba(' + accRGB + ',0)');
+      ctx.fillStyle = g0; ctx.beginPath(); ctx.arc(w / 2, gy, gr, 0, 6.3); ctx.fill();
+    }
+    if (opts.shadow !== false) {
+      ctx.fillStyle = opts.shadowColor || 'rgba(4,6,8,.34)';
+      ctx.beginPath(); ctx.ellipse(w / 2, h * 0.93, box.w * s * 0.46, Math.max(3, h * 0.035), 0, 0, 6.3); ctx.fill();
+    }
+    ctx.save();
+    ctx.translate(w / 2 - box.cx * s, h * 0.945); ctx.scale(s, s);
+    drawEnemyShape(ctx, type, opts.state || 'chase', false);
+    ctx.restore();
+    if (opts.tint) { ctx.save(); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = opts.tint; ctx.fillRect(0, 0, w, h); ctx.restore(); }
+  };
+
   // a gear pickup on the floor: colour+shape says what it is, the plate above says its name
   function drawGearItem(ctx, kind, x, y, s) {
     const col = kind === 'weapon' ? '255,196,110' : kind === 'skill' ? '140,214,255' : kind === 'maxhp' ? '196,220,236' : kind === 'sparks' ? '255,236,170' : '255,120,100';
@@ -2100,6 +2161,85 @@
   }
 
   // ---- enemy art: cold slate bodies, each with its own hot accent so it reads at a glance
+  // the enemy bodies in local coords (origin at the feet, facing right) — shared by the sim's drawEnemy
+  // and the station sheets' portraits so the Ledger and the Quench show the real creatures
+  function drawEnemyShape(ctx, type, state, flash) {
+    const body = flash ? '#fff3d0' : '#22313e';
+    const body2 = flash ? '#fff3d0' : '#31465a';
+    if (type === 'scrap') {
+      ctx.fillStyle = body;
+      ctx.fillRect(-9, -14, 6, 14); ctx.fillRect(3, -14, 6, 14);
+      ctx.fillStyle = body2;
+      ctx.beginPath(); ctx.moveTo(-11, -12); ctx.lineTo(11, -12); ctx.lineTo(8, -36); ctx.lineTo(-8, -36); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(150,190,210,.14)'; ctx.fillRect(-9, -34, 16, 2);            // cold rim
+      const sw = state === 'windup' ? -0.9 : state === 'strike' ? 0.9 : -0.2;
+      ctx.save(); ctx.translate(8, -32); ctx.rotate(sw);
+      ctx.fillStyle = body2; ctx.fillRect(0, -4, 8, 26);
+      ctx.fillStyle = '#8a5730'; ctx.fillRect(2, 20, 16, 8);                               // rusted club
+      ctx.fillStyle = 'rgba(255,170,90,.35)'; ctx.fillRect(2, 20, 16, 2);
+      ctx.restore();
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(3, -42, 7.2, 0, 6.3); ctx.fill();
+      ctx.strokeStyle = 'rgba(228,244,255,.75)'; ctx.lineWidth = 2;                           // cold rim on the crown
+      ctx.beginPath(); ctx.arc(3, -42, 7.2, -2.6, -0.7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-10, -35.5); ctx.lineTo(8.5, -36.5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-11, -11); ctx.lineTo(-11, -34); ctx.stroke();               // lit back edge
+      ctx.fillStyle = 'rgba(255,233,192,.95)'; ctx.fillRect(5, -44.4, 5, 2.6);              // bone eye-light
+      ctx.fillStyle = 'rgba(255,233,192,.28)'; ctx.beginPath(); ctx.arc(8, -43.4, 6, 0, 6.3); ctx.fill();
+    } else if (type === 'spitter') {
+      ctx.fillStyle = body;
+      ctx.beginPath(); ctx.ellipse(0, -20, 16, 20, 0, 0, 6.3); ctx.fill();
+      ctx.fillStyle = body2; ctx.beginPath(); ctx.ellipse(2, -14, 10, 12, 0, 0, 6.3); ctx.fill();
+      ctx.strokeStyle = 'rgba(196,255,130,.8)'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, -20, 16, 20, 0, -2.4, -0.7); ctx.stroke();
+      const glow = flash ? 1 : (state === 'windup' ? 0.55 + 0.45 * Math.sin(G.t * 30) : 0.6);
+      const gg = ctx.createRadialGradient(7, -26, 1, 7, -26, 15);
+      gg.addColorStop(0, 'rgba(214,255,150,' + (0.95 * glow) + ')'); gg.addColorStop(0.45, 'rgba(150,240,80,' + (0.55 * glow) + ')'); gg.addColorStop(1, 'rgba(120,220,60,0)');
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.ellipse(7, -26, 13, 15, 0, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#e8ffc0'; ctx.beginPath(); ctx.arc(7, -26, 3.4, 0, 6.3); ctx.fill();
+    } else if (type === 'hound') {
+      ctx.fillStyle = body;
+      ctx.beginPath(); ctx.ellipse(0, -13, 20, 12, 0, 0, 6.3); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(12, -18); ctx.lineTo(25, -27); ctx.lineTo(21, -10); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,196,150,.82)'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, -13, 20, 12, 0, -2.6, -0.6); ctx.stroke();
+      // hot spine, brighter when it is about to lunge
+      const lit = state === 'windup' ? 1 : 0.72;
+      ctx.fillStyle = 'rgba(255,106,58,' + lit + ')';
+      for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * 7 - 3, -22); ctx.lineTo(i * 7, -35); ctx.lineTo(i * 7 + 3, -22); ctx.closePath(); ctx.fill(); }
+      ctx.fillStyle = 'rgba(255,220,180,.9)'; ctx.fillRect(18, -23, 5, 2.8);
+      ctx.fillStyle = 'rgba(255,180,110,.35)'; ctx.beginPath(); ctx.arc(21, -22, 7, 0, 6.3); ctx.fill();
+    } else if (type === 'ironbound') {
+      ctx.fillStyle = body;
+      ctx.fillRect(-20, -26, 14, 26); ctx.fillRect(8, -26, 14, 26);
+      ctx.fillStyle = body2;
+      ctx.beginPath(); ctx.moveTo(-26, -24); ctx.lineTo(26, -24); ctx.lineTo(22, -64); ctx.lineTo(-22, -64); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(4, -74, 11, 0, 6.3); ctx.fill();
+      ctx.strokeStyle = 'rgba(228,244,255,.7)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(4, -74, 11, -2.6, -0.6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-26, -23); ctx.lineTo(-26, -62); ctx.stroke();
+      ctx.fillStyle = 'rgba(150,190,210,.14)'; ctx.fillRect(-24, -63, 46, 2.5);
+      ctx.strokeStyle = '#33485a'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(-22, -48); ctx.lineTo(24, -48); ctx.moveTo(0, -64); ctx.lineTo(0, -24); ctx.stroke();
+      // molten seams in the plating
+      ctx.strokeStyle = 'rgba(255,140,50,' + (state === 'windup' ? 0.9 : 0.5) + ')'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(-16, -56); ctx.lineTo(-8, -50); ctx.lineTo(-14, -40); ctx.moveTo(14, -60); ctx.lineTo(8, -52); ctx.stroke();
+      // furnace chest
+      const gg = ctx.createRadialGradient(4, -46, 2, 4, -46, 28);
+      gg.addColorStop(0, 'rgba(255,232,170,' + (state === 'windup' ? 1 : 0.8) + ')'); gg.addColorStop(0.42, 'rgba(255,116,44,.5)'); gg.addColorStop(1, 'rgba(255,110,40,0)');
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(4, -46, 28, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#fff3d6'; ctx.fillRect(2, -77.6, 5.4, 3.2); ctx.fillRect(10, -77.6, 4.2, 3.2);
+      // big arm
+      const sw = state === 'windup' ? -1.1 : state === 'strike' ? 1.0 : -0.25;
+      ctx.save(); ctx.translate(22, -58); ctx.rotate(sw);
+      ctx.fillStyle = body; ctx.fillRect(0, -6, 14, 46);
+      ctx.fillStyle = '#2a3c4c'; ctx.fillRect(-4, 36, 28, 14);
+      ctx.fillStyle = 'rgba(255,150,70,.35)'; ctx.fillRect(-4, 36, 28, 2);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = body; ctx.fillRect(-e.w / 2, -e.h, e.w, e.h);
+    }
+  }
+
   function drawEnemy(ctx, e) {
     const x = e.x, y = e.y, def = e.def;
     const dying = e.state === 'dead';
@@ -2125,78 +2265,7 @@
     }
     ctx.translate(x, y + bob);
     ctx.scale(e.face, 1);
-    if (e.type === 'scrap') {
-      ctx.fillStyle = body;
-      ctx.fillRect(-9, -14, 6, 14); ctx.fillRect(3, -14, 6, 14);
-      ctx.fillStyle = body2;
-      ctx.beginPath(); ctx.moveTo(-11, -12); ctx.lineTo(11, -12); ctx.lineTo(8, -36); ctx.lineTo(-8, -36); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = 'rgba(150,190,210,.14)'; ctx.fillRect(-9, -34, 16, 2);            // cold rim
-      const sw = e.state === 'windup' ? -0.9 : e.state === 'strike' ? 0.9 : -0.2;
-      ctx.save(); ctx.translate(8, -32); ctx.rotate(sw);
-      ctx.fillStyle = body2; ctx.fillRect(0, -4, 8, 26);
-      ctx.fillStyle = '#8a5730'; ctx.fillRect(2, 20, 16, 8);                               // rusted club
-      ctx.fillStyle = 'rgba(255,170,90,.35)'; ctx.fillRect(2, 20, 16, 2);
-      ctx.restore();
-      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(3, -42, 7.2, 0, 6.3); ctx.fill();
-      ctx.strokeStyle = 'rgba(228,244,255,.75)'; ctx.lineWidth = 2;                           // cold rim on the crown
-      ctx.beginPath(); ctx.arc(3, -42, 7.2, -2.6, -0.7); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-10, -35.5); ctx.lineTo(8.5, -36.5); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-11, -11); ctx.lineTo(-11, -34); ctx.stroke();               // lit back edge
-      ctx.fillStyle = 'rgba(255,233,192,.95)'; ctx.fillRect(5, -44.4, 5, 2.6);              // bone eye-light
-      ctx.fillStyle = 'rgba(255,233,192,.28)'; ctx.beginPath(); ctx.arc(8, -43.4, 6, 0, 6.3); ctx.fill();
-    } else if (e.type === 'spitter') {
-      ctx.fillStyle = body;
-      ctx.beginPath(); ctx.ellipse(0, -20, 16, 20, 0, 0, 6.3); ctx.fill();
-      ctx.fillStyle = body2; ctx.beginPath(); ctx.ellipse(2, -14, 10, 12, 0, 0, 6.3); ctx.fill();
-      ctx.strokeStyle = 'rgba(196,255,130,.8)'; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.ellipse(0, -20, 16, 20, 0, -2.4, -0.7); ctx.stroke();
-      const glow = flash ? 1 : (e.state === 'windup' ? 0.55 + 0.45 * Math.sin(G.t * 30) : 0.6);
-      const gg = ctx.createRadialGradient(7, -26, 1, 7, -26, 15);
-      gg.addColorStop(0, 'rgba(214,255,150,' + (0.95 * glow) + ')'); gg.addColorStop(0.45, 'rgba(150,240,80,' + (0.55 * glow) + ')'); gg.addColorStop(1, 'rgba(120,220,60,0)');
-      ctx.fillStyle = gg; ctx.beginPath(); ctx.ellipse(7, -26, 13, 15, 0, 0, 6.3); ctx.fill();
-      ctx.fillStyle = '#e8ffc0'; ctx.beginPath(); ctx.arc(7, -26, 3.4, 0, 6.3); ctx.fill();
-    } else if (e.type === 'hound') {
-      ctx.fillStyle = body;
-      ctx.beginPath(); ctx.ellipse(0, -13, 20, 12, 0, 0, 6.3); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(12, -18); ctx.lineTo(25, -27); ctx.lineTo(21, -10); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,196,150,.82)'; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.ellipse(0, -13, 20, 12, 0, -2.6, -0.6); ctx.stroke();
-      // hot spine, brighter when it is about to lunge
-      const lit = e.state === 'windup' ? 1 : 0.72;
-      ctx.fillStyle = 'rgba(255,106,58,' + lit + ')';
-      for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * 7 - 3, -22); ctx.lineTo(i * 7, -35); ctx.lineTo(i * 7 + 3, -22); ctx.closePath(); ctx.fill(); }
-      ctx.fillStyle = 'rgba(255,220,180,.9)'; ctx.fillRect(18, -23, 5, 2.8);
-      ctx.fillStyle = 'rgba(255,180,110,.35)'; ctx.beginPath(); ctx.arc(21, -22, 7, 0, 6.3); ctx.fill();
-    } else if (e.type === 'ironbound') {
-      ctx.fillStyle = body;
-      ctx.fillRect(-20, -26, 14, 26); ctx.fillRect(8, -26, 14, 26);
-      ctx.fillStyle = body2;
-      ctx.beginPath(); ctx.moveTo(-26, -24); ctx.lineTo(26, -24); ctx.lineTo(22, -64); ctx.lineTo(-22, -64); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(4, -74, 11, 0, 6.3); ctx.fill();
-      ctx.strokeStyle = 'rgba(228,244,255,.7)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(4, -74, 11, -2.6, -0.6); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-26, -23); ctx.lineTo(-26, -62); ctx.stroke();
-      ctx.fillStyle = 'rgba(150,190,210,.14)'; ctx.fillRect(-24, -63, 46, 2.5);
-      ctx.strokeStyle = '#33485a'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.moveTo(-22, -48); ctx.lineTo(24, -48); ctx.moveTo(0, -64); ctx.lineTo(0, -24); ctx.stroke();
-      // molten seams in the plating
-      ctx.strokeStyle = 'rgba(255,140,50,' + (e.state === 'windup' ? 0.9 : 0.5) + ')'; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(-16, -56); ctx.lineTo(-8, -50); ctx.lineTo(-14, -40); ctx.moveTo(14, -60); ctx.lineTo(8, -52); ctx.stroke();
-      // furnace chest
-      const gg = ctx.createRadialGradient(4, -46, 2, 4, -46, 28);
-      gg.addColorStop(0, 'rgba(255,232,170,' + (e.state === 'windup' ? 1 : 0.8) + ')'); gg.addColorStop(0.42, 'rgba(255,116,44,.5)'); gg.addColorStop(1, 'rgba(255,110,40,0)');
-      ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(4, -46, 28, 0, 6.3); ctx.fill();
-      ctx.fillStyle = '#fff3d6'; ctx.fillRect(2, -77.6, 5.4, 3.2); ctx.fillRect(10, -77.6, 4.2, 3.2);
-      // big arm
-      const sw = e.state === 'windup' ? -1.1 : e.state === 'strike' ? 1.0 : -0.25;
-      ctx.save(); ctx.translate(22, -58); ctx.rotate(sw);
-      ctx.fillStyle = body; ctx.fillRect(0, -6, 14, 46);
-      ctx.fillStyle = '#2a3c4c'; ctx.fillRect(-4, 36, 28, 14);
-      ctx.fillStyle = 'rgba(255,150,70,.35)'; ctx.fillRect(-4, 36, 28, 2);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = body; ctx.fillRect(-e.w / 2, -e.h, e.w, e.h);
-    }
+    drawEnemyShape(ctx, e.type, e.state, flash);
     ctx.restore();
 
     // hp bar for elite or recently damaged

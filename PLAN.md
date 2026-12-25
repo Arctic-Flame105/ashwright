@@ -19,6 +19,7 @@ Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not ye
 - [x] Touch controls (dynamic stick, STRIKE/ROLL/SKILL) + keyboard; forced-landscape rotation so it works with rotation lock on
 - [x] Art pass calibrated against real Dead Cells frames; camera centres the player
 - [x] Synthesised SFX, off by default (Menu → Sound)
+- [x] Boot flicker fixed: the post-load re-measures (`[60, 260, 700, 1400]` ms) reassigned `cv.width` even when the size had not changed, clearing the canvas so iOS showed one black frame over the whole scene (DOM UI stayed). `measureCanvas` now skips unchanged sizes and repaints in the same task when the size really changes
 - [ ] Sound reviewed by ear
 - [ ] Real iPhone pass (notch, safe areas, touch feel, frame rate)
 
