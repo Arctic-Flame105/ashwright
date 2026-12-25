@@ -10,7 +10,8 @@ A touch-first, landscape-only browser action roguelite: you are an ember wearing
 
 Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not yet verified on a real iPhone.**
 
-- [x] Full loop: walkable Forge → Lift → Ashwalk (Threshold: heal + 1-of-3 mask) → 6-room stratum (start, 3 combat, elite, exit; some rooms hold a chest) → Ashwalk (bank, deliver, Swift + Unbroken vaults, Whetstone) → Forge → Anvil
+- [x] Full loop: walkable Forge → Lift → lift ride → Ashwalk "The Threshold" (walkable: heal, mask plinths) → 6-room stratum (start, 3 combat, elite, exit; urns / shrines / spikes / chest) → Ashwalk "The Ashwalk" (walkable: bank, deliver, Swift + Unbroken vaults, Whetstone, right door home) → Forge → Anvil (lay the blueprint, hammer ×3)
+- [x] The world, not menus: forge wall rack of every item you keep, coal heap = cinders, blueprint paper on the anvil + hammer smelt, masks lifted off plinths, vaults/chest/shrine rewards as physical floor pickups taken with STRIKE, lift ride, carried blueprint visible on the hero
 - [x] Combat: 8 weapons (2 slots, tap the weapon chip to swap), 6 skills (starting weapon + skill chosen at the Lift from smelted gear), roll with i-frames, input buffering, hitstop/shake/knockback, crits (Afterburn)
 - [x] 13 Masks, 22 blueprints (every non-starter weapon/skill/mask has one), Ledger, Quench, Ember-Sight
 - [x] 4 enemies sharing one tell vocabulary (glint / orb / ring, red flash at the peak of the wind-up), incl. the Ironbound elite
@@ -35,10 +36,10 @@ Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not ye
 | `index.html` | ~55 | canvas + DOM HUD / sheets / touch controls |
 | `style.css` | ~220 | dark UI theme, HUD, touch buttons, sheet layouts, forced-landscape rotation |
 | `js/core.js` | ~130 | `AW.U` helpers, seeded RNG, save/load, `AW.Snd` + `AW.sfx` (WebAudio, no files), `AW.In` input state |
-| `js/data.js` | ~330 | **all content and numbers**: weapons, skills, masks, blueprints, enemies + their attacks, 14 room tiles (32×10 ASCII), station text, tuning constants |
-| `js/gen.js` | ~80 | stratum plan → picks a hand-made tile per room purpose → assigns enemy types to anchors |
-| `js/game.js` | ~1750 | simulation + drawing in one file, in this order: state → forge → run lifecycle → rooms → masks/gear → quench → death → player → player combat → pickups/fires/projectiles → hurting the player → enemies → room state → main step → canvas/loop → camera → drawing (backdrop, wall, mist, tiles, props, embers, world, player, enemies, tells, forge) |
-| `js/ui.js` | ~600 | touch stick + buttons, keyboard, HUD updater, every sheet (stations, Ashwalk entry/exit, chest, recap, menu, intro), layout (landscape vs rotated) |
+| `js/data.js` | ~420 | **all content and numbers**: weapons, skills, masks, blueprints, enemies + their attacks, 17 room tiles (32×10 ASCII), station text, tuning constants |
+| `js/gen.js` | ~87 | stratum plan → picks a hand-made tile per room purpose → assigns enemy types to anchors; parses `o`/`s`/`^` objects |
+| `js/game.js` | ~2500 | simulation + drawing in one file, in this order: state → forge (stations, smelt-on-the-anvil, rack, coal heap) → run lifecycle (lift ride, walkable Ashwalk) → rooms + objects → masks/gear → quench → death → player → combat → pickups/fires/projectiles → hurting → enemies → room state → main step → loop → camera → drawing (backdrop, wall, mist, tiles, props, forge, lift, world, room objects, ash objects, gear icons/plates, lift, player, enemies, tells) |
+| `js/ui.js` | ~510 | touch stick + buttons, keyboard, HUD updater, sheets (stations, Ledger, Quench, Ember-Sight, recap, menu, intro), layout (landscape vs rotated) |
 | `PLAN.md` | this | state, roadmap, recipes, known rough edges |
 
 `game.js` is the big one. If it gets in the way, splitting the drawing half into `js/draw.js` is the obvious first refactor (export `AW.Draw`, keep sim in `game.js`); nothing depends on the exact file layout except the script order in `index.html`.
@@ -53,7 +54,9 @@ All content edits start in `js/data.js`.
 - **Mask:** add `masks.<id>` with `desc`; hook it where the effect lives: `hasMask('id')` is already used for `sprint`, `glass` (`dmgMul` + `applyMask` hp), `swiftroll` (`startRoll`), `thorns` (`hurtPlayer`), `deepbank` (`reachAshwalk`), `huntersmark` (blueprint roll in `onEnemyKilled`), `gleaner`, `slagskin`, `longarm`, `feast`, `quickbellows`, `afterburn`, `trail`.
 - **Blueprint:** add `blueprints.bp_<id>` = `{kind: 'weapon'|'skill'|'mask', ref, cost, carriers: [enemyType...], where: 'a Slagspitter'}`. The Ledger, Anvil, Ember-Sight and drop rolls all read from this list — nothing else to wire.
 - **Enemy:** add `enemies.<id>` (hp, speed, w, h, poise, cinder, spark, lore, attacks). Each attack needs a `tell` (`glint` | `orb` | `ring`) and a `name`; if its shape is new, add a branch in `strikeTick()` (and a drawing in `drawEnemy`). Add its id to the `enemyFor()` pool in `gen.js` if it should spawn.
-- **Room tile:** add an ASCII block to `tiles` (32 cols × 10 rows; rows 8–9 are solid ground). `#` solid, `=` one-way platform, `p` player start, `e` enemy anchor, `E` elite, `c` chest, `x` exit door. Give it the right `tags` (`start`, `combat`, `elite`, `exit`). Validate widths with the one-liner in §3-style node checks if unsure.
+- **Room tile:** add an ASCII block to `tiles` (32 cols × 10 rows; rows 8–9 are solid ground). `#` solid, `=` one-way platform, `p` player start, `e` enemy anchor, `E` elite, `c` chest, `x` exit door, `o` breakable urn, `s` warm shrine, `^` floor spikes (place them on row 7, the walking row). Give it the right `tags` (`start`, `combat`, `elite`, `exit`). Validate widths with the one-liner in §3-style node checks if unsure. Any hand-built room literal (quench) must carry `urns: [], shrines: [], hazards: []`.
+- **World objects and choice pickups:** shrines/chests/vaults spawn `gear` pickups on the floor (`spawnGearChoice(offer, cx, set)` — 92 px apart, tossed 56 px to the right); standing at one and pressing STRIKE takes it (`tryPickGear`, radius 46 px) and its siblings vanish. Labels only show for the set nearest the player (`drawGearLabels`).
+- **Menus → world:** the rule is: a decision should be a thing in the room. Threshold masks are plinths (`ASH_PLINTH`), vaults/whetstone/exit door are objects in the Ashwalk room (`ASH_*` in game.js), the Anvil is `G.layOnAnvil` + STRIKE ×3. Sheets are only: Lift, Anvil bench list, Ledger, Quench list, Ember-Sight, recap, menu, intro.
 - **Numbers to tune:** `SWIFT_BELL` (150 s), `VAULT_CINDERS` (12), `START_HP` (100), `ROOM_COUNT` (6), plus the balance block at the bottom of the skill `ashwright-game-dev`.
 
 ## 6. The plan, in order
@@ -94,3 +97,4 @@ Daily seeded run; outfits for the hull; a second skill slot; more enemies per st
 - The HUD's mask line is text; no icons.
 - Dying in the Quench resets the tank but keeps the practice timer running; harmless.
 - Sheet content is rebuilt with `innerHTML` on each re-render (fine for now; if a list ever gets long, restore scroll position like the Tiny Town notes say).
+- The second Ashwalk visit in one run (0.3, stratum 2) will need the room to re-arm: `enterAshwalk('exit')` currently assumes the run just ended (banks once, offers vaults once).

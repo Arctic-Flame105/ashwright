@@ -9,13 +9,14 @@ A die–learn–repeat action roguelite for the browser (touch-first). You are a
 ## The loop
 
 ```
-Forge (walk around: Lift, Anvil, Ledger, Quench, Ember-Sight)
-  → Lift → Descend (pick the weapon and skill you carry from the forge)
-  → Ashwalk "The Threshold": heal, pick 1 of 3 Masks
-  → The Slagfields: 6 assembled rooms (start, combat ×3, elite, exit) + a chest room
-  → Ashwalk "The Ashwalk": bank cinders, deliver the carried blueprint,
-       vaults (Swift = under 2:30, Unbroken = no hits), Whetstone
-  → Return to the Forge, spend cinders at the Anvil
+Forge (walk around: Lift, Anvil, Ledger, Quench, Ember-Sight; wall rack = what you keep, coal heap = cinders banked)
+  → Lift → Descend → the lift drops → Ashwalk "The Threshold" (walkable: heal, take one of three Masks off its plinth, walk out the right door)
+  → The Slagfields: 6 assembled rooms (start, combat ×3, elite, exit) with urns / shrines / spikes / a chest
+  → Ashwalk "The Ashwalk" (walkable: walk home with cinders banked, deliver the carried blueprint,
+       open the Swift vault (under 2:30) and the Unbroken vault (no hits) by walking into them —
+       each spills a 1-of-3 gear choice on the floor; Whetstone: STRIKE to temper with sparks;
+       the right door returns to the Forge)
+  → Return to the Forge; the anvil holds your papers — lay one on it and STRIKE ×3 to smelt it onto the rack
   (or die anywhere → ember goes home → recap → "Drill it in the Quench")
 ```
 
@@ -60,7 +61,8 @@ Every enemy telegraphs with the same language, so learning one teaches you all:
 - **Touch**: left thumb = dynamic stick (push up to hop, pull down to drop through a platform). Right thumb = STRIKE (hold to repeat), ROLL (i-frames), SKILL.
 - **Orientation**: the game is always sideways. On a rotation-locked phone the whole app is rotated 90° in CSS so it fills the screen with no need to unlock anything (the notch lands on one side — hold it either way).
 - **Keyboard**: A/D move, W or Space jump, S drop, J strike, K roll, L skill, E/Enter use station, Q swap weapon, Esc menu.
-- In the forge, walk to a station and tap it (or press STRIKE).
+- In the forge, walk to a station and tap it (or press STRIKE). With a blueprint on the anvil, STRIKE is the hammer (3 blows, ROLL puts it back).
+- In the Threshold, stand at a mask plinth and press STRIKE to take that mask. In a room or the Ashwalk, a floor reward is taken the same way: stand at it, STRIKE, and its siblings vanish.
 
 Landscape only; portrait shows a "turn your phone sideways" card.
 
@@ -72,13 +74,13 @@ Landscape only; portrait shows a "turn your phone sideways" card.
 | `js/core.js` | seeded RNG, save/load, palette-free utilities, synthesised SFX (WebAudio, off by default), input state |
 | `js/data.js` | **all balance and content**: weapons, skills, masks, blueprints, enemies + attacks, room tiles (32×10 ASCII), station text |
 | `js/gen.js` | per-stratum plan → picks hand-made room tiles for each purpose → assigns enemy types to anchors |
-| `js/game.js` | player state machine (attack/roll/skill, input buffer), collisions, enemies, projectiles, pickups, fire, rooms, forge, quench, drawing |
-| `js/ui.js` | touch stick + buttons, keyboard, HUD, every sheet (stations, Ashwalk entry/exit, chest, recap, menu, intro), layout (normal landscape vs rotated) |
+| `js/game.js` | player state machine, collisions, enemies, projectiles, pickups, fire, rooms and their objects (urns/shrines/spikes), forge (+ smelt-on-the-anvil, wall rack, coal heap), the lift ride, the walkable Ashwalk, quench, death, drawing |
+| `js/ui.js` | touch stick + buttons, keyboard, HUD, sheets (forge stations, Ledger, Quench, Ember-Sight, recap, menu, intro), layout (normal landscape vs rotated) |
 | `PLAN.md` | state, repo map, content recipes, ordered roadmap, open questions |
 
 ### Editing content
 
-- **Rooms**: ASCII rows in `js/data.js` (`tiles`). `#` solid, `=` one-way platform, `p` player start, `e` enemy anchor, `E` elite anchor, `c` chest, `x` exit. 32 cols × 10 rows, rows 8–9 are ground. Keep the 10-row / 32-wide shape; `padEnd` fills trailing dots. Rooms are 1280 px wide against a ~600–740 px view, so the camera can keep the player centred.
+- **Rooms**: ASCII rows in `js/data.js` (`tiles`). `#` solid, `=` one-way platform, `p` player start, `e` enemy anchor, `E` elite anchor, `c` chest, `x` exit, `o` breakable urn (drops cinders/a spark), `s` warm shrine (touch it for one boon of two), `^` floor spikes (8 damage). 32 cols × 10 rows, rows 8–9 are ground. Keep the 10-row / 32-wide shape; `padEnd` fills trailing dots. Rooms are 1280 px wide against a ~600–740 px view, so the camera can keep the player centred. The Ashwalk rooms (threshold/exit) are built in code (`ashGrid` in `game.js`), not from tiles.
 - **Numbers**: enemy HP/speeds/damage live in `js/data.js` → `enemies`. Cinder/spark drop rates are per enemy. Vault pay and the Swift bell are `VAULT_CINDERS` and `SWIFT_BELL`.
 - **Save**: `localStorage['ashwright_save_v1']`. Menu → Reset all progress wipes it.
 

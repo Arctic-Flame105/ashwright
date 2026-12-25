@@ -52,7 +52,8 @@
         { id: 'lift', x: 150 }, { id: 'anvil', x: 392 }, { id: 'ledger', x: 634 }, { id: 'quench', x: 876 }, { id: 'embersight', x: 1118 }
       ],
       near: null,
-      props: makeProps(1337)
+      props: makeProps(1337),
+      smelt: null, hammerT: 0
     };
     G.player = newPlayer(270, GROUND);
     G.camX = 0; G.camXTarget = 0;
@@ -62,10 +63,49 @@
   function stepForge(dt) {
     updatePlayer(dt, false);
     const p = G.player;
+    if (G.forge.hammerT > 0) G.forge.hammerT = Math.max(0, G.forge.hammerT - dt);
     let near = null, best = 999;
     for (const s of G.forge.stations) { const d = Math.abs(p.x - s.x); if (d < 58 && d < best) { best = d; near = s; } }
     G.forge.near = near;
-    if (near && (In.pressed.attack || In.pressed.use)) { AW.sfx('ui'); AW.UI.openStation(near.id); }
+    const act = In.pressed.attack || In.pressed.use;
+    if (G.forge.smelt) {
+      const ax = G.forge.stations[1].x;
+      if (Math.abs(p.x - ax) > 78 || !p.onGround) { G.forge.smelt = null; return; } // walked away: back on the bench
+      if (act) { hammerOnce(); return; }
+      if (In.pressed.roll) { G.forge.smelt = null; AW.sfx('ui'); toast('Put back on the bench'); return; }
+      return; // a blueprint is on the anvil: the other stations wait
+    }
+    if (near && act) { AW.sfx('ui'); AW.UI.openStation(near.id); }
+  }
+
+  // lay a delivered blueprint on the anvil; the cinders are paid when the last hammer blow lands
+  G.layOnAnvil = function (id) {
+    const b = D.blueprints[id];
+    if (!b || !G.meta.blueprints[id].found || G.meta.blueprints[id].smelted) return false;
+    if (G.meta.cinders < b.cost) { AW.sfx('deny'); toast('Not enough cinders — ' + b.cost + ' needed'); return false; }
+    G.forge.smelt = { id: id, hits: 0, need: 3 };
+    AW.sfx('ui');
+    toast('Lay on the anvil — STRIKE to hammer');
+    return true;
+  };
+  function hammerOnce() {
+    const sm = G.forge.smelt; if (!sm) return;
+    const ax = G.forge.stations[1].x, ay = GROUND;
+    sm.hits++; G.forge.hammerT = 0.22;
+    sparks(ax - 4, ay - 28, 0, false);
+    burst(ax - 2, ay - 26, 5, '#ffd27a', 150);
+    shake(3); AW.sfx('hit');
+    if (sm.hits < sm.need) return;
+    const b = D.blueprints[sm.id];
+    if (G.meta.cinders < b.cost) { G.forge.smelt = null; AW.sfx('deny'); toast('Not enough cinders — ' + b.cost + ' needed'); return; }
+    G.meta.cinders -= b.cost;
+    G.meta.blueprints[sm.id].smelted = true;
+    G.forge.smelt = null;
+    G.saveSoon();
+    AW.sfx('unlock');
+    toast(G.bpName(sm.id) + ' smelted — hung on the rack');
+    burst(ax, ay - 40, 22, '#ffd27a', 260);
+    shake(5);
   }
 
   // ---------------------------------------------------------------- run lifecycle
@@ -84,12 +124,22 @@
     G.run = run;
     G.player = newPlayer(210, GROUND);
     G.player.hp = run.hp;
-    G.mode = 'ash'; G.paused = true;
     G.meta.runs++;
     G.saveSoon();
     AW.sfx('ui');
-    if (AW.UI.onAshEntry) AW.UI.onAshEntry();
+    // the ride down, then the threshold room
+    G.mode = 'lift'; G.liftT = 0; G.paused = false; G.room = null;
+    G.enemies = []; G.projs = []; G.pickups = []; G.fires = []; G.particles = []; G.texts = []; G.totems = [];
+    G.camX = 0; G.camXTarget = 0;
   };
+
+  function stepLift(dt) {
+    G.liftT += dt;
+    const p = G.player;
+    if (p) { p.x = G.camX + G.viewW * 0.5; p.y = GROUND; p.vx = 0; p.vy = 0; p.onGround = true; p.state = 'idle'; }
+    if (Math.random() < 0.6) addP({ x: p.x + rnd(-120, 120), y: rnd(110, GROUND - 16), vx: rnd(-10, 10), vy: -rnd(180, 380), life: 0.42, max: 0.42, size: rnd(1, 2.6), color: '#a9cbdc', grav: 0 });
+    if (G.liftT >= 0.95) enterAshwalk('entry');
+  }
 
   G.enterStratum = function () {
     const run = G.run;
@@ -115,6 +165,11 @@
     G.room = room;
     G.enemies = []; G.projs = []; G.pickups = []; G.fires = []; G.particles = []; G.texts = []; G.totems = [];
     room.bpDropped = false;
+    if (!room.urns) room.urns = [];
+    if (!room.shrines) room.shrines = [];
+    if (!room.hazards) room.hazards = [];
+    room.urns.forEach(u => { u.broken = false; });
+    room.shrines.forEach(s => { s.used = false; });
     if (!room.props) room.props = makeProps((run.seed ^ (i * 7919 + 17)) >>> 0);
     const p = G.player;
     p.x = room.start ? room.start.col * TILE + 20 : 54;
@@ -170,11 +225,94 @@
     res.totalCinders = m.cinders;
     if (m.bestTime == null || run.t < m.bestTime) m.bestTime = run.t;
     run.cindersHeld = 0; run.carried = null;
-    G.mode = 'ash'; G.paused = true;
     G.saveSoon();
     AW.sfx('bell');
-    if (AW.UI.onAshExit) AW.UI.onAshExit(res);
+    enterAshwalk('exit', res);
   };
+
+  // ---------------------------------------------------------------- the ashwalk: a safe room (threshold + after the stratum)
+  // You walk it: mask plinths at the top, vaults / whetstone / the way home after.
+  const ASH_PLINTH = [360, 520, 680], ASH_SWIFT = 380, ASH_UNBROKEN = 700, ASH_WHET = 990, ASH_DOOR = 1180;
+
+  function ashGrid() {
+    const g = [];
+    for (let r = 0; r < ROWS; r++) { const line = []; for (let c = 0; c < COLS; c++) line.push(r >= 8 ? '#' : '.'); g.push(line); }
+    for (let c = 3; c < 6; c++) g[5][c] = '=';
+    for (let c = 23; c < 26; c++) g[5][c] = '=';
+    return g;
+  }
+
+  function enterAshwalk(phase, res) {
+    const run = G.run;
+    if (!run) return;
+    G.ash = { phase: phase, res: res || null, offer: [], taken: null, opened: {}, t: 0 };
+    if (phase === 'entry') {
+      G.ash.offer = G.maskOffer(3);
+      run.hp = run.maxhp; // hull mended at the threshold
+    }
+    G.room = {
+      index: -1, purpose: 'ashwalk', tileId: 'ashwalk', grid: ashGrid(),
+      props: makeProps(phase === 'exit' ? 7717 : 4242), spawns: [], cleared: true, chestOpen: true,
+      urns: [], shrines: [], hazards: []
+    };
+    G.enemies = []; G.projs = []; G.pickups = []; G.fires = []; G.particles = []; G.texts = []; G.totems = [];
+    G.player = newPlayer(120, GROUND);
+    G.player.hp = run.hp;
+    G.camX = 0; G.camXTarget = 0;
+    G.mode = 'ash'; G.paused = false;
+  }
+
+  function takeMask(i) {
+    const A = G.ash, run = G.run;
+    const id = A.offer[i];
+    if (!id || A.taken != null) return;
+    A.taken = i;
+    const x = ASH_PLINTH[i];
+    G.applyMask(id);
+    burst(x, GROUND - 56, 20, '#ffd27a', 240);
+    ringFx(x, GROUND - 42, 46, '#ffd27a');
+  }
+
+  function openVault(which) {
+    const A = G.ash, m = G.meta, res = A.res;
+    if (!res || A.opened[which]) return;
+    A.opened[which] = true;
+    const x = which === 'swift' ? ASH_SWIFT : ASH_UNBROKEN;
+    G.addCinders(D.VAULT_CINDERS);
+    if (which === 'swift') m.stats.vaultsSwift++; else m.stats.vaultsUnbroken++;
+    G.saveSoon();
+    AW.sfx('vault');
+    burst(x, GROUND - 44, 18, '#ffd27a', 240);
+    toast((which === 'swift' ? 'Swift vault' : 'Unbroken vault') + ': +' + D.VAULT_CINDERS + ' cinders — take one');
+    spawnGearChoice(G.gearOffer(), x, 'vault-' + which);
+  }
+
+  function stepAsh(dt) {
+    const p = G.player, A = G.ash;
+    if (!A || !p) return;
+    A.t += dt;
+    updatePlayer(dt, false);
+    updatePickups(dt);
+    const act = In.pressed.attack || In.pressed.use;
+    if (act && tryPickGear()) { return; }
+    if (p.x > ASH_DOOR - 26) {
+      if (A.phase === 'entry') G.enterStratum(); else G.returnToForge();
+      return;
+    }
+    if (A.phase === 'entry') {
+      // walk up to a plinth and press STRIKE to lift the mask off it
+      if (A.taken == null && p.onGround && act) {
+        for (let i = 0; i < A.offer.length; i++) if (Math.abs(p.x - ASH_PLINTH[i]) < 40) { takeMask(i); break; }
+      }
+      return;
+    }
+    const res = A.res || {};
+    if (res.swift && !A.opened.swift && p.onGround && Math.abs(p.x - ASH_SWIFT) < 38) openVault('swift');
+    if (res.unbroken && !A.opened.unbroken && p.onGround && Math.abs(p.x - ASH_UNBROKEN) < 38) openVault('unbroken');
+    if (p.onGround && Math.abs(p.x - ASH_WHET) < 40 && act) {
+      if (G.whetstone()) { burst(ASH_WHET, GROUND - 42, 14, '#ffe6b0', 200); shake(3); }
+    }
+  }
 
   G.returnToForge = function () {
     G.run = null;
@@ -218,18 +356,19 @@
     toast('Mask: ' + D.masks[id].name);
   };
 
+  // small boons that are not gear: also what a warm shrine offers (pick one of two on the floor)
+  const BOONS = [
+    { kind: 'sparks', ref: 'sparks', name: 'Spark Cache', desc: 'A handful of loose sparks. Ten more for the Whetstone.' },
+    { kind: 'heal', ref: 'draught', name: 'Ember Draught', desc: 'A swallow of something warm. Restores 14 health.' },
+    { kind: 'maxhp', ref: 'core', name: 'Stouter Hull', desc: 'Bolted-on plate. +12 maximum health for this run.' }
+  ];
   G.gearOffer = function () {
     const pool = G.unlockedGear().filter(it => {
       if (it.kind === 'weapon') return it.ref !== 'cleaver' || !G.run || G.run.weapons.indexOf(it.ref) < 0;
       return it.ref !== 'bellows' || !G.run || G.run.skill !== it.ref;
     });
     const out = U.shuffle(Math.random, pool).slice(0, 3);
-    const fill = [
-      { kind: 'sparks', ref: 'sparks', name: 'Spark Cache', desc: 'A handful of loose sparks. Ten more for the Whetstone.' },
-      { kind: 'heal', ref: 'draught', name: 'Ember Draught', desc: 'A swallow of something warm. Restores 14 health.' },
-      { kind: 'maxhp', ref: 'core', name: 'Stouter Hull', desc: 'Bolted-on plate. +12 maximum health for this run.' }
-    ];
-    for (let i = 0; out.length < 3 && i < fill.length; i++) out.push(fill[i]);
+    for (let i = 0; out.length < 3 && i < BOONS.length; i++) out.push(BOONS[i]);
     return out;
   };
   G.applyGear = function (opt) {
@@ -270,7 +409,7 @@
     const def = D.enemies[enemyId];
     const tile = D.tiles.find(t => t.id === 'flat_ash');
     const p = AW.Gen.parse(tile);
-    const room = { index: 0, purpose: 'quench', tileId: tile.id, tile: tile, grid: p.grid, spawns: [], start: { col: 2, row: 7 }, chest: null, exit: null, cleared: false, enemies: [], chestOpen: true, props: makeProps(4242) };
+    const room = { index: 0, purpose: 'quench', tileId: tile.id, tile: tile, grid: p.grid, spawns: [], start: { col: 2, row: 7 }, chest: null, exit: null, cleared: false, enemies: [], chestOpen: true, urns: [], shrines: [], hazards: [], props: makeProps(4242) };
     G.room = room;
     G.run = { quench: true, hp: D.START_HP, maxhp: D.START_HP, masks: [], weapons: ['cleaver'], curW: 0, skill: 'bellows', skillCD: 0, wb: 0, sparks: 0, cindersHeld: 0, carried: null, t: 0, unbroken: true, afterburnT: 0, kills: 0, newAttacks: {}, seenEnemy: {} };
     G.player = newPlayer(120, GROUND);
@@ -468,6 +607,13 @@
           hitEnemy(e, s.dmg * dmgMul(), s.knock || 0, p.face, s.stagger, s.pull, p);
         }
       }
+      if (G.mode === 'run' && G.room && G.room.urns) {
+        for (const u of G.room.urns) {
+          if (u.broken) continue;
+          const ux = u.col * TILE + 20, ub = { x: ux - 15, y: GROUND - 40, w: 30, h: 40 };
+          if (hbs.some(b => U.aabb(b, ub))) breakUrn(u);
+        }
+      }
     }
     if (p.swung && p.bufSkill > 0 && G.run.skillCD <= 0) { p.bufSkill = 0; useSkill(p); }
     if (p.t >= activeEnd && p.rollCD <= 0 && (p.bufRoll > 0 || In.held.roll)) { p.bufRoll = 0; startRoll(p); return; }
@@ -591,6 +737,44 @@
   function dropPickup(type, x, y, id) {
     G.pickups.push({ type: type, id: id || null, x: x, y: y, vx: rnd(-85, 85), vy: rnd(-290, -150), t: 0, rest: false });
   }
+  // a gear choice sits on the floor until you walk into it; its siblings vanish (one of a set)
+  function spawnGearPickup(item, x, set, toss) {
+    G.pickups.push({
+      type: 'gear', item: item, set: set, x: clamp(x, 34, ROOM_W - 34), y: GROUND - 12,
+      vx: toss ? rnd(-10, 10) : 0, vy: toss ? rnd(-230, -170) : 0, t: 0, rest: !toss
+    });
+  }
+  function spawnGearChoice(offer, cx, set) {
+    for (let i = 0; i < offer.length; i++) spawnGearPickup(offer[i], cx + 56 + i * 92, set, true);
+  }
+  function pickGear(k) {
+    if (k.taken) return;
+    for (const q of G.pickups) if (q.set === k.set) q.taken = true;
+    G.applyGear(k.item);
+    burst(k.x, k.y - 10, 12, '#ffd27a', 200);
+  }
+  // gear choices are taken on purpose: stand at one and press STRIKE (walking past does nothing)
+  function tryPickGear() {
+    const p = G.player; if (!p || !p.onGround) return false;
+    let best = null, bd = 46;
+    for (const k of G.pickups) {
+      if (k.type !== 'gear' || k.t < 0.2) continue;
+      const d = Math.abs(p.x - k.x); if (d < bd) { bd = d; best = k; }
+    }
+    if (!best) return false;
+    pickGear(best);
+    return true;
+  }
+  function breakUrn(u) {
+    if (u.broken) return;
+    u.broken = true;
+    const ux = u.col * TILE + 20;
+    burst(ux, GROUND - 22, 12, '#9a7a54', 200);
+    burst(ux, GROUND - 22, 5, '#ffcf7a', 120);
+    AW.sfx('chest'); shake(2.5);
+    dropPickup('cinder', ux, GROUND - 26);
+    if (Math.random() < 0.55) dropPickup('spark', ux, GROUND - 26);
+  }
   function updatePickups(dt) {
     const p = G.player;
     for (const k of G.pickups) {
@@ -599,6 +783,11 @@
         if (k.rest) { k.y = GROUND - 14; }
         else { k.vy += 1100 * dt; k.x += k.vx * dt; k.y += k.vy * dt; if (k.y >= GROUND - 14) { k.y = GROUND - 14; k.vx *= 0.3; k.vy = 0; k.rest = true; } }
         if (k.t > 0.25 && Math.abs(k.x - p.x) < 30 && Math.abs(k.y - (p.y - 20)) < 52) { k.taken = true; pickBlueprint(k.id); }
+        continue;
+      }
+      if (k.type === 'gear') {
+        if (k.rest) { k.y = GROUND - 12; }
+        else { k.vy += 1100 * dt; k.x += k.vx * dt; k.y += k.vy * dt; if (k.y >= GROUND - 12) { k.y = GROUND - 12; k.vx = 0; k.vy = 0; k.rest = true; } }
         continue;
       }
       if (k.rest) { k.y = GROUND - 10; }
@@ -893,16 +1082,36 @@
     }
     if (room.chest && !room.chestOpen && room.cleared) {
       const cx = room.chest.col * TILE + 20;
-      if (Math.abs(p.x - cx) < 40 && p.onGround) {
+      if (Math.abs(p.x - cx) < 44 && p.onGround) {
         room.chestOpen = true;
-        AW.sfx('chest'); burst(cx, GROUND - 20, 12, '#ffcf7a', 180);
-        const offer = G.gearOffer();
-        G.paused = true;
-        if (AW.UI.onChest) AW.UI.onChest(offer, function (opt) { G.applyGear(opt); G.paused = false; });
+        AW.sfx('chest'); burst(cx, GROUND - 20, 14, '#ffcf7a', 200);
+        spawnGearChoice(G.gearOffer(), cx, 'chest-' + run.roomIdx);
+        toast('Take one — stand at it and STRIKE');
       }
     }
     const exitX = room.exit ? room.exit.col * TILE + 20 : ROOM_W - 30;
     if (room.cleared && p.x > exitX - 12 && !G.paused) enterNext();
+  }
+
+  // things you can touch in a room besides enemies: shrines (one boon of two) and floor spikes
+  function checkRoomObjects() {
+    const room = G.room, p = G.player;
+    if (!room) return;
+    if (room.shrines) for (const s of room.shrines) {
+      if (s.used) continue;
+      const sx = s.col * TILE + 20;
+      if (p.onGround && Math.abs(p.x - sx) < 30) {
+        s.used = true;
+        AW.sfx('bell'); burst(sx, GROUND - 42, 18, '#ffd27a', 240); ringFx(sx, GROUND - 36, 40, '#ffd27a');
+        const boons = U.shuffle(Math.random, BOONS).slice(0, 2);
+        for (let i = 0; i < boons.length; i++) spawnGearPickup(boons[i], sx + (i ? 96 : -96), 'shrine-' + sx, false);
+        toast('A warm shrine — take one');
+      }
+    }
+    if (room.hazards) for (const hz of room.hazards) {
+      const hx = hz.col * TILE + 20;
+      if (p.onGround && Math.abs(p.x - hx) < 15 && Math.abs(p.y - GROUND) < 6) hurtPlayer(8, null, null, hx);
+    }
   }
 
   // ---------------------------------------------------------------- main step
@@ -910,7 +1119,7 @@
     G.t += dt;
     if (G.mode === 'forge') ambientEmbers(dt, 0.075, 1);
     else if (G.mode === 'run' || G.mode === 'quench') ambientEmbers(dt, 0.10, 1);
-    else if (G.mode === 'ash' || G.mode === 'recap') ambientEmbers(dt, 0.14, 1);
+    else if (G.mode === 'ash' || G.mode === 'recap' || G.mode === 'lift') ambientEmbers(dt, 0.14, 1);
     if (G.shakeAmt > 0.05) G.shakeAmt *= 0.86; else G.shakeAmt = 0;
     if (G.screenFlash > 0) G.screenFlash = Math.max(0, G.screenFlash - dt);
     stepParticles(dt);
@@ -918,6 +1127,8 @@
     if (G.paused) return;
     if (G.mode === 'forge') stepForge(dt);
     else if (G.mode === 'run' || G.mode === 'quench') stepRun(dt);
+    else if (G.mode === 'ash') stepAsh(dt);
+    else if (G.mode === 'lift') stepLift(dt);
     else if (G.mode === 'dying') {
       G.dieT += dt;
       if (G.dieT > 0.95) { G.mode = 'recap'; G.paused = true; if (AW.UI.onRecap) AW.UI.onRecap(G.dieInfo); }
@@ -946,7 +1157,10 @@
     updatePickups(dt);
     updateFires(dt);
     updateTotems(dt);
-    if (G.mode === 'run') checkRoomState();
+    if (G.mode === 'run') {
+      if (In.pressed.attack || In.pressed.use) tryPickGear();
+      checkRoomObjects(); checkRoomState();
+    }
     if (G.mode === 'quench' && G.quenchT > 0) { G.quenchT -= dt; if (G.quenchT <= 0) resetQuench(); }
   }
 
@@ -1021,7 +1235,7 @@
   // ---------------------------------------------------------------- camera
   function updateCamera(dt) {
     const p = G.player;
-    const look = G.mode === 'forge' ? 0 : clamp((p.face || 1) * 26 + (p.vx || 0) * 0.06, -46, 46);
+    const look = (G.mode === 'forge' || G.mode === 'ash' || G.mode === 'lift') ? 0 : clamp((p.face || 1) * 26 + (p.vx || 0) * 0.06, -46, 46);
     const target = clamp(p.x + look - G.viewW * 0.5, 0, Math.max(0, ROOM_W - G.viewW));
     G.camX += (target - G.camX) * Math.min(1, dt * 7);
     G.camX = clamp(G.camX, 0, Math.max(0, ROOM_W - G.viewW));
@@ -1047,7 +1261,8 @@
     const shx = (Math.random() * 2 - 1) * G.shakeAmt, shy = (Math.random() * 2 - 1) * G.shakeAmt * 0.6;
     const offY = (WORLD_H - G.viewH) * s;
     ctx.setTransform(s, 0, 0, s, -G.camX * s + shx * G.dpr, -offY + shy * G.dpr);
-    if (G.mode === 'forge' || !G.room) drawForge(ctx);
+    if (G.mode === 'lift') drawLift(ctx);
+    else if (G.mode === 'forge' || !G.room) drawForge(ctx);
     else drawWorld(ctx);
     // vignette / flash in device space
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1338,20 +1553,193 @@
     ctx.beginPath(); ctx.moveTo(dx, dy - 78); ctx.lineTo(dx - 10, dy - 56); ctx.lineTo(dx, dy - 34); ctx.lineTo(dx + 10, dy - 56); ctx.closePath(); ctx.fill();
   }
 
-  function drawChest(ctx, x) {
+  function drawChest(ctx, x, opened) {
     const dx = x, dy = GROUND;
     ctx.fillStyle = '#2e2118'; ctx.fillRect(dx - 18, dy - 26, 36, 26);
-    ctx.fillStyle = '#4a3423'; ctx.fillRect(dx - 20, dy - 34, 40, 10);
-    ctx.fillStyle = '#ffb347'; ctx.fillRect(dx - 3, dy - 26, 6, 10);
+    if (opened) {
+      // lid thrown back
+      ctx.fillStyle = '#4a3423'; ctx.save(); ctx.translate(dx - 20, dy - 26); ctx.rotate(-0.9); ctx.fillRect(0, -10, 40, 10); ctx.restore();
+      ctx.fillStyle = 'rgba(255,200,120,.35)'; ctx.fillRect(dx - 15, dy - 24, 30, 6);
+    } else {
+      ctx.fillStyle = '#4a3423'; ctx.fillRect(dx - 20, dy - 34, 40, 10);
+      ctx.fillStyle = '#ffb347'; ctx.fillRect(dx - 3, dy - 26, 6, 10);
+    }
     ctx.strokeStyle = '#7a5a3a'; ctx.lineWidth = 1.5; ctx.strokeRect(dx - 18.5, dy - 25.5, 37, 25);
-    // glow
-    const g = ctx.createRadialGradient(dx, dy - 20, 2, dx, dy - 20, 46);
-    g.addColorStop(0, 'rgba(255,160,60,.28)'); g.addColorStop(1, 'rgba(255,160,60,0)');
-    ctx.fillStyle = g; ctx.fillRect(dx - 50, dy - 66, 100, 76);
+    if (!opened) {
+      // glow
+      const g = ctx.createRadialGradient(dx, dy - 20, 2, dx, dy - 20, 46);
+      g.addColorStop(0, 'rgba(255,160,60,.28)'); g.addColorStop(1, 'rgba(255,160,60,0)');
+      ctx.fillStyle = g; ctx.fillRect(dx - 50, dy - 66, 100, 76);
+    }
+  }
+
+  // ---- in-room objects: spikes, breakable urns, warm shrines
+  function drawRoomObjects(ctx) {
+    const room = G.room, p = G.player;
+    if (!room) return;
+    if (room.hazards) for (const hz of room.hazards) {
+      const hx = hz.col * TILE + 20, y = GROUND;
+      ctx.fillStyle = 'rgba(8,10,12,.9)'; ctx.fillRect(hx - 19, y - 4, 38, 5);
+      for (let i = -1; i <= 1; i++) {
+        const sx = hx + i * 12;
+        ctx.fillStyle = '#93a8b8';
+        ctx.beginPath(); ctx.moveTo(sx - 5, y - 2); ctx.lineTo(sx, y - 22); ctx.lineTo(sx + 5, y - 2); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255,130,64,.85)';
+        ctx.beginPath(); ctx.moveTo(sx - 1.7, y - 16); ctx.lineTo(sx, y - 22); ctx.lineTo(sx + 1.7, y - 16); ctx.closePath(); ctx.fill();
+      }
+    }
+    if (room.urns) for (const u of room.urns) {
+      const ux = u.col * TILE + 20, y = GROUND;
+      if (u.broken) {
+        ctx.fillStyle = 'rgba(120,96,70,.72)';
+        for (let i = 0; i < 4; i++) ctx.fillRect(ux - 14 + i * 8, y - 4 - (i % 2) * 2, 6, 3);
+        continue;
+      }
+      ctx.fillStyle = 'rgba(3,5,7,.5)'; ctx.beginPath(); ctx.ellipse(ux, y, 15, 4, 0, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#4a3524'; ctx.beginPath(); ctx.ellipse(ux, y - 19, 13, 18, 0, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#6b4c33'; ctx.beginPath(); ctx.ellipse(ux - 3, y - 22, 6, 11, 0, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#8a6544'; ctx.fillRect(ux - 9, y - 39, 18, 5); ctx.fillRect(ux - 7, y - 43, 14, 4);
+      ctx.fillStyle = 'rgba(255,190,120,.35)'; ctx.fillRect(ux - 9, y - 39, 18, 1.6);
+    }
+    if (room.shrines) for (const s of room.shrines) {
+      const sx = s.col * TILE + 20, y = GROUND;
+      ctx.fillStyle = 'rgba(3,5,7,.5)'; ctx.beginPath(); ctx.ellipse(sx, y, 22, 5, 0, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#1c2a35'; ctx.fillRect(sx - 17, y - 26, 34, 26);
+      ctx.fillStyle = '#2a3e4e'; ctx.fillRect(sx - 21, y - 32, 42, 7);
+      ctx.fillStyle = 'rgba(255,176,96,.35)'; ctx.fillRect(sx - 21, y - 32, 42, 1.8);
+      ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(sx - 17, y - 12, 34, 2);
+      if (!s.used) {
+        const pulse = 0.7 + 0.3 * Math.sin(G.t * 4 + sx);
+        const g = ctx.createRadialGradient(sx, y - 40, 2, sx, y - 40, 62);
+        g.addColorStop(0, 'rgba(255,210,130,' + (0.6 * pulse) + ')'); g.addColorStop(0.4, 'rgba(255,140,60,' + (0.28 * pulse) + ')'); g.addColorStop(1, 'rgba(255,120,40,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, y - 40, 62, 0, 6.3); ctx.fill();
+        for (let i = 0; i < 3; i++) {
+          const fh = 10 + 7 * Math.abs(Math.sin(G.t * 5 + i * 1.7 + sx));
+          ctx.fillStyle = 'rgba(255,' + (190 + i * 12) + ',100,.85)';
+          ctx.beginPath(); ctx.moveTo(sx - 10 + i * 9, y - 34); ctx.quadraticCurveTo(sx - 5 + i * 9, y - 34 - fh * 0.6, sx + i * 9 - 1, y - 34 - fh);
+          ctx.quadraticCurveTo(sx + 3 + i * 9, y - 34 - fh * 0.6, sx + 8 + i * 9, y - 34); ctx.closePath(); ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = 'rgba(18,26,34,.92)'; ctx.fillRect(sx - 12, y - 36, 24, 4);
+      }
+      if (p && Math.abs(p.x - sx) < 120) drawInfoPlate(ctx, 'A WARM SHRINE', s.used ? 'Spent.' : 'Touch it — one boon of two.', sx, y - 66);
+    }
+  }
+
+  // ---- the ashwalk room: mask plinths (threshold), vaults / whetstone / slate (after the stratum)
+  function drawAshObjects(ctx) {
+    const A = G.ash, p = G.player, run = G.run;
+    if (!A) return;
+    const y = GROUND;
+    if (A.phase === 'entry') {
+      for (let i = 0; i < A.offer.length; i++) {
+        const x = ASH_PLINTH[i], id = A.offer[i], def = D.masks[id];
+        const live = A.taken == null || A.taken === i;
+        ctx.fillStyle = 'rgba(3,5,7,.5)'; ctx.beginPath(); ctx.ellipse(x, y, 24, 5, 0, 0, 6.3); ctx.fill();
+        ctx.fillStyle = '#1b2833'; ctx.fillRect(x - 18, y - 30, 36, 30);
+        ctx.fillStyle = '#2a3d4d'; ctx.fillRect(x - 22, y - 38, 44, 9);
+        ctx.fillStyle = 'rgba(255,176,96,.4)'; ctx.fillRect(x - 22, y - 38, 44, 1.8);
+        ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(x - 18, y - 14, 36, 2);
+        const bob = Math.sin(G.t * 2.2 + i * 1.4) * 2.5;
+        const my = y - 68 + bob;
+        if (live) {
+          const pulse = A.taken === i ? 0.95 : 0.6 + 0.4 * Math.sin(G.t * 3 + i);
+          const g = ctx.createRadialGradient(x, my, 2, x, my, A.taken === i ? 68 : 44);
+          g.addColorStop(0, 'rgba(255,214,150,' + (0.5 * pulse) + ')'); g.addColorStop(1, 'rgba(255,150,60,0)');
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, my, A.taken === i ? 68 : 44, 0, 6.3); ctx.fill();
+        }
+        drawGearIcon(ctx, 'mask', x, my, 1.5, live);
+        if (A.taken == null && p && p.onGround && Math.abs(p.x - x) < 116) drawInfoPlate(ctx, def.name, def.desc + ' — STRIKE to take it.', x, y - 110);
+      }
+    } else {
+      const res = A.res || {};
+      drawRunSlate(ctx, res);
+      drawVault(ctx, ASH_SWIFT, 'SWIFT VAULT', res.swift, A.opened.swift,
+        'Opened.', 'Sealed — ' + U.fmtTime(D.SWIFT_BELL) + ' or under.');
+      drawVault(ctx, ASH_UNBROKEN, 'UNBROKEN VAULT', res.unbroken, A.opened.unbroken,
+        'Opened.', 'Sealed — a hit got through.');
+      if (run) drawWhetstone(ctx, run);
+    }
+    drawExitDoor(ctx, ASH_DOOR);
+    if (p && Math.abs(p.x - ASH_DOOR) < 130) drawPlate(ctx, A.phase === 'entry' ? 'THE WAY DOWN' : 'RETURN TO THE FORGE', ASH_DOOR, y - 132, 'rgba(20,14,11,.92)', '#ffe6c4', 'rgba(255,196,120,.55)');
+  }
+
+  function drawRunSlate(ctx, res) {
+    // a hanging board high on the wall, left of the vaults: what the run was
+    const x = 172, w = 300, top = 122;
+    ctx.save();
+    ctx.font = '10px ui-sans-serif,system-ui,sans-serif';
+    const l2 = res.bpDelivered ? 'Blueprint delivered: ' + G.bpName(res.bpDelivered) + ' — waiting at the Anvil.' : (res.bpLost ? 'Blueprint lost with the hull.' : 'No blueprint carried out.');
+    const lines = wrapText(ctx, l2, w - 20);
+    const h = 34 + lines.length * 13;
+    ctx.fillStyle = 'rgba(16,12,10,.94)'; roundRect(ctx, x - w / 2, top, w, h, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,160,180,.42)'; ctx.lineWidth = 1.4; roundRect(ctx, x - w / 2, top, w, h, 7); ctx.stroke();
+    // chains up to the dark
+    ctx.strokeStyle = 'rgba(12,18,22,.95)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(x - w / 2 + 16, top); ctx.lineTo(x - w / 2 + 16, top - 30);
+    ctx.moveTo(x + w / 2 - 16, top); ctx.lineTo(x + w / 2 - 16, top - 30); ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,196,120,.9)'; ctx.font = '700 10.5px ui-sans-serif,system-ui,sans-serif';
+    ctx.fillText('TIME ' + U.fmtTime(res.time || 0) + '  ·  KILLS ' + (res.kills || 0) + '  ·  BANKED +' + (res.cindersHeld || 0), x, top + 18);
+    ctx.font = '10px ui-sans-serif,system-ui,sans-serif'; ctx.fillStyle = '#c9b8a4';
+    lines.forEach((l, i) => ctx.fillText(l, x, top + 34 + i * 13));
+    ctx.restore(); ctx.textAlign = 'left';
+  }
+
+  function drawVault(ctx, x, name, earned, opened, openedText, sealedText) {
+    const y = GROUND, p = G.player;
+    ctx.fillStyle = 'rgba(3,5,7,.5)'; ctx.beginPath(); ctx.ellipse(x, y, 30, 6, 0, 0, 6.3); ctx.fill();
+    ctx.fillStyle = '#1b2833'; ctx.fillRect(x - 24, y - 44, 48, 44);
+    ctx.fillStyle = '#263642'; ctx.fillRect(x - 28, y - 50, 56, 9);
+    ctx.fillStyle = 'rgba(255,176,96,.35)'; ctx.fillRect(x - 28, y - 50, 56, 1.8);
+    ctx.fillStyle = opened ? '#0d1418' : (earned ? '#3a2a1c' : '#182531'); ctx.fillRect(x - 16, y - 38, 32, 38);
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x - 16, y - 26, 32, 2); ctx.fillRect(x - 16, y - 12, 32, 2);
+    if (earned && !opened) {
+      const pulse = 0.65 + 0.35 * Math.sin(G.t * 4 + x);
+      const g = ctx.createRadialGradient(x, y - 22, 2, x, y - 22, 48);
+      g.addColorStop(0, 'rgba(255,210,130,' + (0.5 * pulse) + ')'); g.addColorStop(1, 'rgba(255,150,60,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y - 22, 48, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#ffd27a'; ctx.beginPath(); ctx.arc(x + 9, y - 22, 3.4, 0, 6.3); ctx.fill();
+    } else if (!earned) {
+      ctx.strokeStyle = 'rgba(120,150,170,.5)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x - 15, y - 36); ctx.lineTo(x + 15, y - 4); ctx.moveTo(x + 15, y - 36); ctx.lineTo(x - 15, y - 4); ctx.stroke();
+      ctx.fillStyle = '#6a4a34'; ctx.fillRect(x - 5, y - 24, 10, 10);
+    } else {
+      ctx.fillStyle = 'rgba(255,150,60,.2)'; ctx.fillRect(x - 13, y - 35, 26, 32);
+      ctx.fillStyle = '#ffd27a'; ctx.fillRect(x - 6, y - 8, 12, 3);
+    }
+    if (p && Math.abs(p.x - x) < 118) drawInfoPlate(ctx, name, opened ? openedText : (earned ? 'Walk in to open it.' : sealedText), x, y - 66);
+  }
+
+  function drawWhetstone(ctx, run) {
+    const x = ASH_WHET, y = GROUND, p = G.player;
+    const can = run.sparks >= G.whetCost && run.wb < 3;
+    ctx.fillStyle = 'rgba(3,5,7,.5)'; ctx.beginPath(); ctx.ellipse(x, y, 26, 5, 0, 0, 6.3); ctx.fill();
+    ctx.fillStyle = '#1b2833'; ctx.fillRect(x - 14, y - 26, 28, 26);
+    ctx.fillStyle = '#2a3d4d'; ctx.fillRect(x - 18, y - 32, 36, 8);
+    ctx.save(); ctx.translate(x, y - 50);
+    ctx.fillStyle = '#0f181e'; ctx.beginPath(); ctx.arc(0, 0, 22, 0, 6.3); ctx.fill();
+    ctx.fillStyle = can ? '#5a6b78' : '#384854'; ctx.beginPath(); ctx.arc(0, 0, 18, 0, 6.3); ctx.fill();
+    const spin = can ? G.t * 0.8 : 0;
+    ctx.strokeStyle = 'rgba(10,14,18,.7)'; ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) { const a = spin + i * 2.094; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 5, Math.sin(a) * 5); ctx.lineTo(Math.cos(a) * 17, Math.sin(a) * 17); ctx.stroke(); }
+    ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, 6.3); ctx.fill();
+    if (can) {
+      const pulse = 0.6 + 0.4 * Math.sin(G.t * 5);
+      const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 54);
+      g.addColorStop(0, 'rgba(255,214,150,' + (0.34 * pulse) + ')'); g.addColorStop(1, 'rgba(255,150,60,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 54, 0, 6.3); ctx.fill();
+    }
+    ctx.restore();
+    if (p && Math.abs(p.x - x) < 130) {
+      const st = run.wb >= 3 ? 'Keen already (3/3).' : (run.sparks < G.whetCost ? 'Needs ' + G.whetCost + ' sparks — you have ' + run.sparks + '.' : 'STRIKE to temper · ' + G.whetCost + ' sparks → +15% (' + run.wb + '/3 done)');
+      drawInfoPlate(ctx, 'THE WHETSTONE', st, x, y - 100);
+    }
   }
 
   function drawWorld(ctx) {
-    drawBackdrop(ctx, 0.2);
+    const ash = G.mode === 'ash';
+    drawBackdrop(ctx, ash ? 0.16 : 0.2);
     drawBackWall(ctx);
     drawProps(ctx, G.room.props, 0.2);
     drawTiles(ctx, G.room.grid);
@@ -1364,6 +1752,9 @@
     }
     // chest
     if (G.room.chest && !G.room.chestOpen) drawChest(ctx, G.room.chest.col * TILE + 20);
+    else if (G.mode === 'run' && G.room.chest) drawChest(ctx, G.room.chest.col * TILE + 20, true);
+    if (G.mode === 'run') drawRoomObjects(ctx);
+    if (ash) drawAshObjects(ctx);
     // fires
     for (const f of G.fires) {
       const a = Math.min(1, (f.life - f.t) * 2);
@@ -1397,6 +1788,7 @@
     }
     ctx.globalAlpha = 1;
     drawTexts(ctx);
+    if (G.pickups.length) drawGearLabels(ctx);
   }
 
   function drawTexts(ctx) {
@@ -1409,8 +1801,119 @@
     ctx.globalAlpha = 1; ctx.textAlign = 'left';
   }
 
+  // ---- canvas plates/labels: the only "UI" drawn in the world
+  function wrapText(ctx, text, maxW) {
+    const words = String(text).split(' '); const lines = []; let cur = '';
+    for (const w of words) {
+      const t = cur ? cur + ' ' + w : w;
+      if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t;
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+  function drawPlate(ctx, text, cx, cy, bg, fg, border, font) {
+    ctx.save();
+    ctx.font = font || '700 11px ui-sans-serif,system-ui,sans-serif';
+    const w = ctx.measureText(text).width + 18;
+    const x = clamp(cx - w / 2, 6, ROOM_W - w - 6);
+    ctx.fillStyle = bg || 'rgba(20,14,11,.92)'; roundRect(ctx, x, cy - 11, w, 22, 6); ctx.fill();
+    if (border) { ctx.strokeStyle = border; ctx.lineWidth = 1.2; roundRect(ctx, x, cy - 11, w, 22, 6); ctx.stroke(); }
+    ctx.fillStyle = fg || '#ffe6c4'; ctx.textAlign = 'center'; ctx.fillText(text, x + w / 2, cy + 4);
+    ctx.restore(); ctx.textAlign = 'left';
+  }
+  // a two-line info plate that appears when you stand near a thing in the world
+  function drawInfoPlate(ctx, title, desc, cx, cy) {
+    ctx.save();
+    const maxW = 190;
+    ctx.font = '700 11.5px ui-sans-serif,system-ui,sans-serif';
+    const tw = ctx.measureText(title).width;
+    ctx.font = '10.5px ui-sans-serif,system-ui,sans-serif';
+    const lines = desc ? wrapText(ctx, desc, maxW) : [];
+    let lw = tw; for (const l of lines) lw = Math.max(lw, ctx.measureText(l).width);
+    const w = lw + 22, h = 22 + lines.length * 13;
+    const x = clamp(cx - w / 2, 6, ROOM_W - w - 6), y = cy - h;
+    ctx.fillStyle = 'rgba(18,13,11,.94)'; roundRect(ctx, x, y, w, h, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,196,120,.6)'; ctx.lineWidth = 1.3; roundRect(ctx, x, y, w, h, 7); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.fillStyle = '#ffe9cc'; ctx.font = '700 11.5px ui-sans-serif,system-ui,sans-serif';
+    ctx.fillText(title, x + w / 2, y + 15);
+    ctx.font = '10.5px ui-sans-serif,system-ui,sans-serif'; ctx.fillStyle = '#c9b8a4';
+    lines.forEach((l, i) => ctx.fillText(l, x + w / 2, y + 29 + i * 13));
+    ctx.restore(); ctx.textAlign = 'left';
+  }
+  function drawGearLabels(ctx) {
+    const p = G.player; if (!p) return;
+    // only the set you are standing at shows its names, so two offers never overprint each other
+    let bestSet = null, bestD = 175;
+    for (const k of G.pickups) {
+      if (k.type !== 'gear') continue;
+      const d = Math.abs(k.x - p.x); if (d < bestD) { bestD = d; bestSet = k.set; }
+    }
+    if (bestSet == null) return;
+    let near = null, nd = 46;
+    for (const k of G.pickups) {
+      if (k.type !== 'gear' || k.set !== bestSet) continue;
+      const d = Math.abs(k.x - p.x); if (d < nd) { nd = d; near = k; }
+    }
+    for (const k of G.pickups) {
+      if (k.type !== 'gear' || k.set !== bestSet) continue;
+      const txt = k.item.name.toUpperCase() + (k === near && p.onGround ? '  ·  STRIKE' : '');
+      drawPlate(ctx, txt, k.x, k.y - 38, 'rgba(20,14,11,.94)', '#ffe6c4', 'rgba(255,196,120,.55)', '700 9px ui-sans-serif,system-ui,sans-serif');
+    }
+  }
+
+  // one icon per item kind: weapons (blade), skills (flame), masks (oval) — also used on the forge rack
+  function drawGearIcon(ctx, kind, x, y, s, owned) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    const on = owned ? '#f0d6a6' : 'rgba(60,84,104,.7)';
+    const hi = owned ? '#ffe9c0' : 'rgba(84,112,134,.55)';
+    if (kind === 'weapon') {
+      ctx.fillStyle = on; ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(4, -4); ctx.lineTo(1.6, 6); ctx.lineTo(-1.6, 6); ctx.lineTo(-4, -4); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = owned ? '#a87c46' : 'rgba(40,60,76,.8)'; ctx.fillRect(-5.4, 5, 10.8, 2.4); ctx.fillRect(-1.8, 7.4, 3.6, 5);
+    } else if (kind === 'skill') {
+      ctx.fillStyle = on; ctx.beginPath(); ctx.moveTo(0, -11); ctx.quadraticCurveTo(8, -2, 4.4, 6); ctx.quadraticCurveTo(0, 10, -4.4, 6); ctx.quadraticCurveTo(-8, -2, 0, -11); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = hi; ctx.beginPath(); ctx.arc(0, 3, 2.6, 0, 6.3); ctx.fill();
+    } else {
+      ctx.fillStyle = on; ctx.beginPath(); ctx.ellipse(0, 0, 8.4, 10.4, 0, 0, 6.3); ctx.fill();
+      ctx.fillStyle = owned ? '#2a1c13' : 'rgba(16,24,32,.9)';
+      ctx.beginPath(); ctx.ellipse(-3.4, -1.6, 2.2, 2.8, 0.2, 0, 6.3); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(3.4, -1.6, 2.2, 2.8, -0.2, 0, 6.3); ctx.fill();
+      ctx.fillRect(-1, 5.4, 2, 3.4);
+    }
+    ctx.restore();
+  }
+  // a gear pickup on the floor: colour+shape says what it is, the plate above says its name
+  function drawGearItem(ctx, kind, x, y, s) {
+    const col = kind === 'weapon' ? '255,196,110' : kind === 'skill' ? '140,214,255' : kind === 'maxhp' ? '196,220,236' : kind === 'sparks' ? '255,236,170' : '255,120,100';
+    const g = ctx.createRadialGradient(x, y, 2, x, y, 26 * s);
+    g.addColorStop(0, 'rgba(' + col + ',.42)'); g.addColorStop(1, 'rgba(' + col + ',0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 26 * s, 0, 6.3); ctx.fill();
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    if (kind === 'weapon') {
+      ctx.fillStyle = '#ffe6b0'; ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(5, -4); ctx.lineTo(2, 8); ctx.lineTo(-2, 8); ctx.lineTo(-5, -4); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#b98a4a'; ctx.fillRect(-6, 6, 12, 3); ctx.fillRect(-2, 9, 4, 6);
+    } else if (kind === 'skill') {
+      ctx.fillStyle = '#bfe9ff'; ctx.beginPath(); ctx.moveTo(0, -13); ctx.quadraticCurveTo(9, -2, 5, 7); ctx.quadraticCurveTo(0, 12, -5, 7); ctx.quadraticCurveTo(-9, -2, 0, -13); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#fff6dc'; ctx.beginPath(); ctx.arc(0, 3, 3, 0, 6.3); ctx.fill();
+    } else if (kind === 'maxhp') {
+      ctx.fillStyle = '#d8e6f0'; ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(10, -7); ctx.lineTo(8, 6); ctx.lineTo(0, 12); ctx.lineTo(-8, 6); ctx.lineTo(-10, -7); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#4a5c6c'; ctx.fillRect(-1.5, -6, 3, 12); ctx.fillRect(-5, -2, 10, 3);
+    } else if (kind === 'sparks') {
+      ctx.fillStyle = '#ffe6b0';
+      for (let i = 0; i < 3; i++) { const a = i * 2.1 + 0.4; ctx.save(); ctx.translate(Math.cos(a) * 5, Math.sin(a) * 4); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(3, 0); ctx.lineTo(0, 6); ctx.lineTo(-3, 0); ctx.closePath(); ctx.fill(); ctx.restore(); }
+    } else {
+      ctx.fillStyle = '#ffb0a0'; ctx.beginPath(); ctx.arc(0, 3, 8, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#ffe6c4'; ctx.fillRect(-2, -12, 4, 7);
+      ctx.fillStyle = '#ff6a55'; ctx.beginPath(); ctx.arc(0, 3, 4, 0, 6.3); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawPickup(ctx, k) {
     const bob = Math.sin((k.t || 0) * 4) * 2;
+    if (k.type === 'gear') {
+      drawGearItem(ctx, k.item.kind, k.x, k.y + bob, 1);
+      return;
+    }
     if (k.type === 'spark') {
       ctx.save(); ctx.translate(k.x, k.y + bob); ctx.rotate(k.t * 2.2);
       ctx.fillStyle = '#ffe6b0'; ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(4, 0); ctx.lineTo(0, 6); ctx.lineTo(-4, 0); ctx.closePath(); ctx.fill();
@@ -1556,6 +2059,15 @@
     // masks worn: little bone studs on the shoulder
     if (G.run && G.run.masks && G.mode !== 'forge') {
       for (let i = 0; i < G.run.masks.length; i++) { ctx.fillStyle = '#fff2d2'; ctx.beginPath(); ctx.arc(-9 + i * 8, -34.5 + bob, 2.2, 0, 6.3); ctx.fill(); }
+    }
+    // a carried blueprint is tucked in the belt where you can see it — and lose it
+    if (G.run && G.run.carried && G.mode !== 'forge' && G.mode !== 'quench') {
+      ctx.save(); ctx.translate(-8, -17 + bob); ctx.rotate(-0.35 + Math.sin(G.t * 4) * 0.08);
+      ctx.fillStyle = '#f0d9a8'; ctx.fillRect(-7, -5, 14, 12);
+      ctx.fillStyle = '#b98a4a'; ctx.fillRect(-7, -5, 14, 2); ctx.fillRect(-7, 5, 14, 2);
+      ctx.fillStyle = '#4a2c12'; ctx.fillRect(-4, -1, 8, 1.4); ctx.fillRect(-4, 2, 6, 1.4);
+      ctx.restore();
+      ctx.fillStyle = 'rgba(255,214,150,' + (0.35 + 0.2 * Math.sin(G.t * 9)) + ')'; ctx.beginPath(); ctx.arc(-8, -14 + bob, 3, 0, 6.3); ctx.fill();
     }
     // weapon / swoosh
     if (p.state === 'attack' && p.swingDef) {
@@ -1747,10 +2259,150 @@
   }
   function abs(v) { return v < 0 ? -v : v; }
 
-  // ---- forge scene
+  // ---- the forge scene
+  // the wall rack: every weapon, skill and mask in the game hangs on a peg; the ones you keep glow
+  function drawRack(ctx) {
+    const x0 = 56, x1 = 1164, y = 226;
+    ctx.fillStyle = 'rgba(4,7,10,.55)'; ctx.fillRect(x0, y + 5, x1 - x0, 8);
+    ctx.fillStyle = '#3a2a1c'; ctx.fillRect(x0, y, x1 - x0, 7);
+    ctx.fillStyle = '#5a4430'; ctx.fillRect(x0, y, x1 - x0, 2.4);
+    const list = [];
+    for (const id in D.weapons) list.push({ kind: 'weapon', id: id, owned: !!D.weapons[id].starter || smeltedFor('weapon', id) });
+    for (const id in D.skills) list.push({ kind: 'skill', id: id, owned: !!D.skills[id].starter || smeltedFor('skill', id) });
+    for (const id in D.masks) list.push({ kind: 'mask', id: id, owned: !!D.masks[id].starter || smeltedFor('mask', id) });
+    const gap = (x1 - x0 - 40) / Math.max(1, list.length - 1);
+    for (let i = 0; i < list.length; i++) {
+      const px = x0 + 20 + i * gap, it = list[i];
+      ctx.fillStyle = '#2a1c13'; ctx.fillRect(px - 1.4, y + 2, 2.8, 8);
+      if (it.owned) {
+        const g = ctx.createRadialGradient(px, y + 22, 2, px, y + 22, 22);
+        g.addColorStop(0, 'rgba(255,196,120,.30)'); g.addColorStop(1, 'rgba(255,150,60,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, y + 22, 22, 0, 6.3); ctx.fill();
+      }
+      drawGearIcon(ctx, it.kind, px, y + 22, 1, it.owned);
+    }
+    ctx.save();
+    ctx.font = '700 8.5px ui-sans-serif,system-ui,sans-serif'; ctx.textAlign = 'center';
+    const label = 'WHAT YOU KEEP';
+    const lw = ctx.measureText(label).width + 14, lx = ROOM_W / 2 - 26;
+    ctx.fillStyle = 'rgba(13,21,28,.94)'; roundRect(ctx, lx - lw / 2, y - 2, lw, 11, 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,206,140,.9)'; ctx.fillText(label, lx, y + 7);
+    ctx.restore(); ctx.textAlign = 'left';
+  }
+
+  // the coal heap by the furnace grows with the cinders you have banked
+  function drawCoalHeap(ctx) {
+    const c = G.meta.cinders || 0, x = 486, y = GROUND;
+    const n = Math.min(1, Math.sqrt(c) / 14);
+    const w = 28 + n * 40, h = 12 + n * 26;
+    ctx.fillStyle = 'rgba(6,9,12,.55)'; ctx.beginPath(); ctx.ellipse(x, y, w * 0.62, 7, 0, 0, 6.3); ctx.fill();
+    ctx.fillStyle = '#141b22'; ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.quadraticCurveTo(x - w * 0.2, y - h, x + w * 0.1, y - h * 0.86); ctx.quadraticCurveTo(x + w * 0.36, y - h * 0.5, x + w / 2, y); ctx.closePath(); ctx.fill();
+    const lumps = 6 + Math.round(n * 12);
+    for (let i = 0; i < lumps; i++) {
+      const t = hash2(i, 11), u = hash2(i, 23);
+      const lx = x - w / 2 + 6 + t * (w - 12), ly = y - 4 - u * (h - 6) * (1 - Math.abs(t - 0.45) * 1.2);
+      ctx.fillStyle = u > 0.74 ? '#ff8a2a' : (i % 2 ? '#1c2630' : '#222e3a');
+      ctx.fillRect(lx, Math.max(y - h + 2, ly), 4.5, 3.6);
+    }
+    drawPlate(ctx, 'CINDERS ' + c, x, y - h - 34, 'rgba(16,22,28,.92)', '#ffe6c4', 'rgba(255,196,120,.4)', '700 10px ui-sans-serif,system-ui,sans-serif');
+  }
+
+  // the anvil bench: delivered blueprints wait as paper; the one being smelted sits under the hammer
+  function drawAnvilWork(ctx) {
+    const ax = G.forge.stations[1].x, y = GROUND;
+    const sm = G.forge.smelt;
+    let delivered = 0;
+    for (const id in D.blueprints) { const b = G.meta.blueprints[id]; if (b.found && !b.smelted) delivered++; }
+    if (!sm && !delivered) return;
+    const sheets = sm ? 1 : Math.min(3, delivered);
+    for (let i = sheets - 1; i >= 0; i--) {
+      ctx.save(); ctx.translate(ax - 2 + i * 1.4, y - 40 - i * 2.4); ctx.rotate(-0.07 + i * 0.05);
+      ctx.fillStyle = i === 0 ? '#f0d9a8' : '#c9b07f'; ctx.fillRect(-11, -7, 22, 14);
+      ctx.fillStyle = '#b98a4a'; ctx.fillRect(-11, -7, 22, 2.2); ctx.fillRect(-11, 4.8, 22, 2.2);
+      ctx.fillStyle = '#4a2c12'; ctx.fillRect(-7, -2.4, 12, 1.5); ctx.fillRect(-7, 0.6, 9, 1.5); ctx.fillRect(-7, 3.4, 11, 1.5);
+      ctx.restore();
+    }
+    if (sm) {
+      const pulse = 0.65 + 0.35 * Math.sin(G.t * 6);
+      const g = ctx.createRadialGradient(ax - 2, y - 40, 2, ax - 2, y - 40, 46);
+      g.addColorStop(0, 'rgba(255,214,150,' + (0.45 * pulse) + ')'); g.addColorStop(1, 'rgba(255,150,60,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ax - 2, y - 40, 46, 0, 6.3); ctx.fill();
+      // hammer swings down onto the paper and lifts again
+      const sw = G.forge.hammerT > 0 ? (1 - G.forge.hammerT / 0.22) : 0;
+      const ang = G.forge.hammerT > 0 ? (-1.15 + sw * 1.75) : -0.55;
+      ctx.save(); ctx.translate(ax + 44, y - 52); ctx.rotate(ang);
+      ctx.fillStyle = '#6a4a2c'; ctx.fillRect(-2.2, -6, 4.4, 38);
+      ctx.fillStyle = '#9aa8b4'; ctx.fillRect(-11, -16, 22, 12);
+      ctx.fillStyle = 'rgba(255,220,170,.5)'; ctx.fillRect(-11, -16, 22, 2.4);
+      ctx.restore();
+      // blows landed / left
+      for (let i = 0; i < sm.need; i++) {
+        ctx.fillStyle = i < sm.hits ? '#ffb347' : 'rgba(110,140,160,.5)';
+        ctx.fillRect(ax - 66 + i * 12, y - 92, 8, 6);
+      }
+    }
+  }
+
+  // the ride down: a shaft wall falling past, the cage, the hero inside it
+  function drawLift(ctx) {
+    const k = clamp(G.liftT / 0.95, 0, 1);
+    const cx = G.camX + G.viewW * 0.5;
+    ctx.fillStyle = '#080d12'; ctx.fillRect(0, 0, ROOM_W, ROOM_H);
+    // the shaft wall: brick courses rushing upward across the whole frame (we are going down)
+    const scroll = (G.liftT * 1050) % 34;
+    for (let y = -scroll; y < ROOM_H + 34; y += 34) {
+      const row = Math.round((y + G.liftT * 1050) / 34);
+      ctx.fillStyle = row % 2 ? 'rgba(34,54,72,.55)' : 'rgba(24,40,56,.55)';
+      ctx.fillRect(0, y, ROOM_W, 3);
+      for (let x = (row % 2 ? 0 : 70) - 30; x < ROOM_W; x += 140) {
+        ctx.fillStyle = 'rgba(12,20,28,.55)'; ctx.fillRect(x, y + 3, 3, 31);
+      }
+    }
+    // recessed shaft behind the cage
+    ctx.fillStyle = 'rgba(6,10,14,.72)';
+    ctx.fillRect(cx - 132, 0, 264, ROOM_H);
+    ctx.fillStyle = 'rgba(90,130,150,.10)';
+    for (let y = ((G.liftT * 1050) % 46) - 46; y < ROOM_H; y += 46) ctx.fillRect(cx - 128, y, 256, 2);
+    // guide rails
+    ctx.fillStyle = 'rgba(16,26,36,.95)';
+    ctx.fillRect(cx - 142, 0, 12, ROOM_H); ctx.fillRect(cx + 130, 0, 12, ROOM_H);
+    ctx.fillStyle = 'rgba(150,190,210,.28)';
+    ctx.fillRect(cx - 132, 0, 2, ROOM_H); ctx.fillRect(cx + 130, 0, 2, ROOM_H);
+    const hz = ctx.createLinearGradient(0, 0, 0, ROOM_H);
+    hz.addColorStop(0, 'rgba(90,130,150,.20)'); hz.addColorStop(0.5, 'rgba(60,90,110,.04)'); hz.addColorStop(1, 'rgba(255,120,40,.14)');
+    ctx.fillStyle = hz; ctx.fillRect(0, 0, ROOM_W, ROOM_H);
+    // the cage: floor, corner posts, top beam, hoist cable
+    const py = GROUND;
+    ctx.fillStyle = '#243646'; ctx.fillRect(cx - 62, py - 6, 124, 10);
+    ctx.fillStyle = 'rgba(255,176,96,.5)'; ctx.fillRect(cx - 62, py - 6, 124, 2.4);
+    ctx.fillStyle = 'rgba(6,10,14,.9)'; ctx.fillRect(cx - 58, py - 14, 8, 14); ctx.fillRect(cx + 50, py - 14, 8, 14);
+    // corner posts with a chain link look, and the top frame above the hero
+    for (const dx of [-58, 58]) {
+      ctx.fillStyle = 'rgba(30,46,60,.95)'; ctx.fillRect(cx + dx - 4, 62, 8, py - 4 - 62);
+      ctx.fillStyle = 'rgba(150,190,210,.22)'; ctx.fillRect(cx + dx - 4, 62, 2, py - 4 - 62);
+      for (let yy = 78; yy < py - 10; yy += 22) { ctx.fillStyle = 'rgba(12,18,24,.85)'; ctx.fillRect(cx + dx - 5, yy, 10, 4); }
+    }
+    ctx.fillStyle = '#32485a'; ctx.fillRect(cx - 66, 56, 132, 9);
+    ctx.fillStyle = 'rgba(255,196,120,.35)'; ctx.fillRect(cx - 66, 56, 132, 2);
+    ctx.fillStyle = '#1c2a36'; ctx.fillRect(cx - 16, 30, 32, 28);
+    ctx.fillStyle = 'rgba(14,22,28,.95)'; ctx.fillRect(cx - 4, -40, 8, 72);
+    ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(cx, 94, 3.4, 0, 6.3); ctx.fill();
+    if (G.player) { G.player.x = cx; G.player.y = py; drawPlayer(ctx, G.player); }
+    // speed streaks in front: the shaft falling past
+    ctx.strokeStyle = 'rgba(190,220,236,.18)'; ctx.lineWidth = 1.4;
+    for (let i = 0; i < 22; i++) {
+      const gx = cx - 260 + ((i * 53 + G.liftT * 260) % 520), gy = ((i * 97 - G.liftT * 1400) % 420 + 420) % 420 - 40;
+      ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx, gy + 30 + (i % 3) * 16); ctx.stroke();
+    }
+    for (const q of G.particles) { const a = Math.max(0, q.life / q.max); ctx.globalAlpha = a; ctx.fillStyle = q.color; ctx.beginPath(); ctx.arc(q.x, q.y, q.size, 0, 6.3); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    if (k > 0.82) { ctx.fillStyle = 'rgba(255,196,120,' + ((k - 0.82) / 0.18 * 0.35) + ')'; ctx.fillRect(0, 0, ROOM_W, ROOM_H); }
+  }
+
   function drawForge(ctx) {
     drawBackdrop(ctx, 0.34);
     drawBackWall(ctx);
+    drawRack(ctx);
     drawProps(ctx, G.forge.props, 0.34);
     drawTiles(ctx, G.forge.grid);
     drawMist(ctx);
@@ -1779,9 +2431,12 @@
     ctx.fillStyle = 'rgba(255,150,50,.5)';
     for (let i = 0; i < 8; i++) ctx.fillRect(fx - 32 + i * 8, fy - 5 - (i % 3), 6, 4);
 
+    drawCoalHeap(ctx);
+
     for (const s of st) {
       const info = D.stations[s.id];
-      const near = G.forge.near === s;
+      const smelting = s.id === 'anvil' && !!G.forge.smelt;
+      const near = G.forge.near === s || smelting;
       const sx = s.x, sy = GROUND;
       // pedestal
       ctx.fillStyle = '#16212b'; ctx.fillRect(sx - 30, sy - 14, 60, 14);
@@ -1802,7 +2457,7 @@
       ctx.textAlign = 'center';
       ctx.font = '700 12px ui-sans-serif,system-ui,sans-serif';
       const nw = ctx.measureText(name).width;
-      const sub = near ? info.sub : '';
+      const sub = smelting ? 'STRIKE to hammer · ' + (G.forge.smelt.need - G.forge.smelt.hits) + ((G.forge.smelt.need - G.forge.smelt.hits) === 1 ? ' blow left' : ' blows left') : (near ? info.sub : '');
       ctx.font = '10.5px ui-sans-serif,system-ui,sans-serif';
       const sw = sub ? ctx.measureText(sub).width : 0;
       const pw = Math.max(nw, sw) + 26, ph = sub ? 40 : 26;
@@ -1821,6 +2476,7 @@
       if (sub) { ctx.font = '10.5px ui-sans-serif,system-ui,sans-serif'; ctx.fillStyle = 'rgba(255,206,140,.92)'; ctx.fillText(sub, sx, py + 32); }
       ctx.textAlign = 'left';
     }
+    drawAnvilWork(ctx);
     if (G.player) drawPlayer(ctx, G.player);
     for (const q of G.particles) { const a = Math.max(0, q.life / q.max); ctx.globalAlpha = a; ctx.fillStyle = q.color; ctx.beginPath(); ctx.arc(q.x, q.y, q.size, 0, 6.3); ctx.fill(); }
     ctx.globalAlpha = 1;

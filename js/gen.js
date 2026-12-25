@@ -6,7 +6,7 @@
 
   function parse(tile) {
     const grid = [];
-    const spawns = { start: null, enemy: [], elite: [], chest: null, exit: null };
+    const spawns = { start: null, enemy: [], elite: [], chest: null, exit: null, urns: [], shrines: [], hazards: [] };
     for (let r = 0; r < ROWS; r++) {
       const row = (tile.rows[r] || '').padEnd(COLS, '.');
       const line = [];
@@ -19,6 +19,9 @@
         else if (ch === 'E') spawns.elite.push({ col: c, row: r });
         else if (ch === 'c') spawns.chest = { col: c, row: r };
         else if (ch === 'x') spawns.exit = { col: c, row: r };
+        else if (ch === 'o') spawns.urns.push({ col: c, row: r });
+        else if (ch === 's') spawns.shrines.push({ col: c, row: r });
+        else if (ch === '^') spawns.hazards.push({ col: c, row: r });
         line.push(g);
       }
       grid.push(line);
@@ -73,6 +76,7 @@
         index: i, purpose, tileId: tile.id, tile,
         grid: p.grid, spawns,
         start: p.spawns.start, chest: p.spawns.chest, exit: p.spawns.exit,
+        urns: p.spawns.urns, shrines: p.spawns.shrines, hazards: p.spawns.hazards,
         cleared: false, enemies: [], chestOpen: false
       });
     }

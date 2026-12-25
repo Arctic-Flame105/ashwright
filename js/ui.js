@@ -30,7 +30,7 @@
     if (lastChrome === m) return;
     lastChrome = m;
     el.hud.classList.toggle('hide', !(m === 'run' || m === 'quench' || m === 'dying' || m === 'recap' || m === 'ash'));
-    el.touch.classList.toggle('hide', !(m === 'forge' || m === 'run' || m === 'quench'));
+    el.touch.classList.toggle('hide', !(m === 'forge' || m === 'run' || m === 'quench' || m === 'ash'));
     el.forgehint.classList.toggle('hide', m !== 'forge');
   }
 
@@ -146,7 +146,7 @@
   function closeSheet(keepPaused) {
     el.sheet.classList.add('hide');
     sheetOpen = false;
-    if (!keepPaused && (G.mode === 'run' || G.mode === 'quench' || G.mode === 'forge')) G.paused = false;
+    if (!keepPaused && (G.mode === 'run' || G.mode === 'quench' || G.mode === 'forge' || G.mode === 'ash' || G.mode === 'lift')) G.paused = false;
   }
   UI.closeSheet = closeSheet;
   function on(sel, fn) {
@@ -181,6 +181,7 @@
 
   // ---------------------------------------------------------------- station sheets
   UI.openStation = function (id) {
+    if (G.forge && G.forge.smelt) return; // a blueprint is on the anvil: STRIKE hammers it, nothing opens
     G.paused = true;
     try {
       if (id === 'lift') return sheetLift();
@@ -199,7 +200,6 @@
   function sheetLift() {
     const m = G.meta, run = G.run;
     const unlocked = G.unlockedGear();
-    const gear = unlocked.map(g => g.name).join(' · ');
     const ws = unlocked.filter(g => g.kind === 'weapon');
     const ss = unlocked.filter(g => g.kind === 'skill');
     const curW = G.startWeapon && D.weapons[G.startWeapon] ? G.startWeapon : 'cleaver';
@@ -224,7 +224,7 @@
       '<div class="kicker">The way down</div><h2>The Lift</h2>' +
       '<p class="lead">Six rooms, assembled fresh. An Ashwalk on the far side.</p>' +
       '<div class="sum"><span>Runs <b>' + m.runs + '</b></span><span>Best time <b>' + (m.bestTime == null ? '&mdash;' : U.fmtTime(m.bestTime)) + '</b></span><span>Cinders <b>' + m.cinders + '</b></span><span>Heat <b>' + m.heat + '</b></span></div>' +
-      '<p>Cinders bank only at an Ashwalk. One blueprint carried, one lost. You keep: ' + esc(gear) + '.</p>' + wsel + ssel +
+      wsel + ssel +
       '<div class="btnrow sticky"><button class="btn primary" id="s-descend">Descend</button><button class="btn ghost" id="s-back">Back</button></div>'
     );
     onAll('[data-startw]', (e, n) => { G.startWeapon = n.getAttribute('data-startw'); G.meta.flags.startWeapon = G.startWeapon; G.saveSoon(); AW.sfx('ui'); sheetLift(); });
@@ -241,11 +241,11 @@
     const out = ids.filter(id => !m.blueprints[id].found && !m.blueprints[id].smelted);
     let h = '<div class="kicker">What you carried out</div><h2>The Anvil</h2>';
     if (delivered.length) {
-      h += '<p class="lead">Blueprints on the bench. Pay the cinders; the fire does the rest.</p>';
+      h += '<p class="lead">Blueprints on the bench. Lay one on the anvil and hammer it out.</p>';
       for (const id of delivered) {
         const b = D.blueprints[id], can = m.cinders >= b.cost;
         h += '<div class="row"><div><div class="rt"><span class="tag">' + G.bpKindLabel(id) + '</span>' + esc(G.bpName(id)) + '</div><div class="rs">' + esc(G.bpDesc(id)) + '</div></div>' +
-          '<button class="btn sm ' + (can ? 'primary' : '') + '" data-smelt="' + id + '" ' + (can ? '' : 'disabled') + '>Smelt &middot; ' + b.cost + '</button></div>';
+          '<button class="btn sm ' + (can ? 'primary' : '') + '" data-lay="' + id + '" ' + (can ? '' : 'disabled') + '>Lay on the anvil &middot; ' + b.cost + '</button></div>';
       }
     } else {
       h += '<p class="lead">The bench is empty. Blueprints drop in the deep &mdash; carry one to an Ashwalk and it will be here when you get back.</p>';
@@ -257,12 +257,9 @@
     h += '<p class="foot">Cinders: <b style="color:#ffe6c4">' + m.cinders + '</b></p>';
     h += '<div class="btnrow"><button class="btn ghost" id="s-back">Back</button></div>';
     openSheet(h);
-    onAll('[data-smelt]', (e, n) => {
-      const id = n.getAttribute('data-smelt'), b = D.blueprints[id];
-      if (G.meta.cinders < b.cost) { AW.sfx('deny'); return; }
-      G.meta.cinders -= b.cost; G.meta.blueprints[id].smelted = true; G.saveSoon();
-      AW.sfx('unlock'); UI.toast(G.bpName(id) + ' smelted');
-      sheetAnvil();
+    onAll('[data-lay]', (e, n) => {
+      const id = n.getAttribute('data-lay');
+      if (G.layOnAnvil(id)) closeSheet();
     });
     on('#s-back', () => closeSheet());
   }
@@ -329,36 +326,6 @@
     on('#s-back', () => closeSheet());
   }
 
-  // ---------------------------------------------------------------- ashwalk: entry
-  function maskChoicesHtml(offer) {
-    let h = '<div class="choices">';
-    offer.forEach((id, i) => {
-      const def = D.masks[id];
-      h += '<button class="choice" data-mask="' + id + '"><span class="ck">Mask ' + (i + 1) + '</span><span class="cn">' + esc(def.name) + '</span><span class="cd">' + esc(def.desc) + '</span></button>';
-    });
-    h += '</div>';
-    return h;
-  }
-  UI.onAshEntry = function () {
-    setChrome();
-    try {
-      const run = G.run;
-      run.hp = run.maxhp; G.player.hp = run.maxhp;
-      const offer = G.maskOffer(3);
-      let h = '<div class="kicker">Ashwalk &middot; before the Slagfields</div><h2>The Threshold</h2>' +
-        '<p class="lead">Hull mended. Take one mask &mdash; it lasts until the run is over.</p>' + maskChoicesHtml(offer) +
-        '<p class="foot">Six rooms below. Then an Ashwalk, two vaults: one for speed, one for no hits.</p>' +
-        '<div class="btnrow sticky"><button class="btn primary" id="s-enter">Enter the Slagfields</button></div>';
-      openSheet(h);
-      onAll('[data-mask]', (e, n) => {
-        G.applyMask(n.getAttribute('data-mask'));
-        n.classList.add('sel');
-        Array.prototype.forEach.call(el.sheet.querySelectorAll('[data-mask]'), b => { if (b !== n) b.disabled = true; });
-      });
-      on('#s-enter', () => { closeSheet(true); G.enterStratum(); });
-    } catch (err) { fallbackSheet('threshold', err, () => { closeSheet(true); G.enterStratum(); }); }
-  };
-
   // if a required sheet fails to build, show the error and one button that keeps the game moving
   function fallbackSheet(where, err, next) {
     UI.reportError(err, where);
@@ -368,94 +335,6 @@
       '<div class="btnrow sticky"><button class="btn primary" id="s-fb">Continue</button></div>');
     on('#s-fb', () => { closeSheet(true); if (next) next(); });
   }
-
-  // ---------------------------------------------------------------- ashwalk: exit
-  UI.onAshExit = function (res) {
-    setChrome();
-    try {
-      const run = G.run;
-      run.hp = run.maxhp; G.player.hp = run.maxhp;
-      const state = { swift: false, unbroken: false, altars: [], whet: 0 };
-      drawAshExit(res, state);
-    } catch (err) { fallbackSheet('ashwalk', err, () => G.returnToForge()); }
-  };
-
-  function redrawExit(res, state) {
-    try { drawAshExit(res, state); }
-    catch (err) { fallbackSheet('ashwalk', err, () => G.returnToForge()); }
-  }
-  function drawAshExit(res, state) {
-    const m = G.meta, run = G.run;
-    const swiftIco = '';
-    let h = '<div class="kicker">Ashwalk &middot; after the Slagfields</div><h2>The Ashwalk</h2>' +
-      '<p class="lead">' + (res.unbroken ? 'Not a scratch on the hull. ' : '') + 'Vent mended. Cinders banked.</p>' +
-      '<div class="sum"><span>Time <b>' + U.fmtTime(res.time) + '</b></span><span>Kills <b>' + res.kills + '</b></span>' +
-      '<span>Cinders banked <b>+' + res.cindersHeld + '</b></span><span>Total <b>' + res.totalCinders + '</b></span></div>';
-    if (res.bpDelivered) h += '<p class="lead" style="color:#ffd27a">Delivered to the coal-bed: blueprint for the ' + esc(G.bpName(res.bpDelivered)) + '. It will be waiting at the Anvil.</p>';
-    if (res.bpLost) h += '<p style="color:#ff6a55">Blueprint for the ' + esc(G.bpName(res.bpLost)) + ' was lost with the hull.</p>';
-
-    // vaults
-    h += '<p class="foot" style="margin-top:12px">Vaults</p>';
-    const swiftOpen = res.swift;
-    h += '<div class="row ' + (swiftOpen ? '' : 'locked') + '"><div><div class="rt">Swift vault</div><div class="rs">' +
-      (swiftOpen ? 'You arrived in ' + U.fmtTime(res.time) + ' &mdash; inside the ' + U.fmtTime(D.SWIFT_BELL) + ' bell.' : 'The bell rang at ' + U.fmtTime(D.SWIFT_BELL) + '. You were ' + U.fmtTime(res.time - D.SWIFT_BELL) + ' late.') + '</div></div>' +
-      (swiftOpen ? (state.swift ? '<span class="lc-s">opened</span>' : '<button class="btn sm primary" id="v-swift">Open</button>') : '<span class="lc-s">sealed</span>') + '</div>';
-    const unOpen = res.unbroken;
-    h += '<div class="row ' + (unOpen ? '' : 'locked') + '"><div><div class="rt">Unbroken vault</div><div class="rs">' +
-      (unOpen ? 'You took no hits in the Slagfields.' : 'Something got through. Not one hit is the price.') + '</div></div>' +
-      (unOpen ? (state.unbroken ? '<span class="lc-s">opened</span>' : '<button class="btn sm primary" id="v-unbroken">Open</button>') : '<span class="lc-s">sealed</span>') + '</div>';
-
-    if (state.altars.length) {
-      state.altars.forEach((offer, k) => {
-        h += '<p class="lead" style="margin-top:10px">A vault-kept offering. Take one:</p><div class="choices">';
-        offer.forEach((it, i) => {
-          h += '<button class="choice" data-gear="' + k + '-' + i + '"><span class="ck">' + (it.kind === 'weapon' ? 'Weapon' : it.kind === 'skill' ? 'Skill' : 'Draught') + '</span><span class="cn">' + esc(it.name) + '</span><span class="cd">' + esc(it.desc) + '</span></button>';
-        });
-        h += '</div>';
-      });
-    }
-
-    // whetstone
-    h += '<p class="foot" style="margin-top:12px">The Whetstone</p>' +
-      '<div class="row ' + (run.sparks < G.whetCost || run.wb >= 3 ? 'locked' : '') + '"><div><div class="rt">Temper your weapon</div><div class="rs">' +
-      '10 sparks &rarr; +15% damage for the rest of this run. (' + run.wb + '/3 done &middot; you have ' + run.sparks + ' sparks)</div></div>' +
-      '<button class="btn sm" id="v-whet" ' + (run.sparks < G.whetCost || run.wb >= 3 ? 'disabled' : '') + '>Temper</button></div>';
-
-    // mask rack: masks are chosen at the Threshold now (one per run, until there are more strata)
-    h += '<div class="btnrow sticky"><button class="btn primary" id="s-return">Return to the Forge</button></div>';
-    openSheet(h);
-
-    if (document.getElementById('v-swift')) on('#v-swift', () => {
-      state.swift = true; G.addCinders(D.VAULT_CINDERS); G.meta.stats.vaultsSwift++; AW.sfx('vault'); UI.toast('Swift vault: +' + D.VAULT_CINDERS + ' cinders');
-      state.altars.push(G.gearOffer()); redrawExit(res, state);
-    });
-    if (document.getElementById('v-unbroken')) on('#v-unbroken', () => {
-      state.unbroken = true; G.addCinders(D.VAULT_CINDERS); G.meta.stats.vaultsUnbroken++; AW.sfx('vault'); UI.toast('Unbroken vault: +' + D.VAULT_CINDERS + ' cinders');
-      state.altars.push(G.gearOffer()); redrawExit(res, state);
-    });
-    onAll('[data-gear]', (e, n) => {
-      const parts = n.getAttribute('data-gear').split('-'), k = parseInt(parts[0], 10), i = parseInt(parts[1], 10);
-      const it = state.altars[k] && state.altars[k][i];
-      if (!it) return;
-      G.applyGear(it); state.altars.splice(k, 1); redrawExit(res, state);
-    });
-    const wh = document.getElementById('v-whet');
-    if (wh) on('#v-whet', () => { if (G.whetstone()) { closeSheet(); G.paused = true; redrawExit(res, state); } });
-    on('#s-return', () => { closeSheet(true); G.returnToForge(); });
-  }
-
-  // ---------------------------------------------------------------- chest
-  UI.onChest = function (offer, cb) {
-    try {
-      let h = '<div class="kicker">A cache</div><h2>Take one</h2><div class="choices">';
-      offer.forEach((it, i) => {
-        h += '<button class="choice" data-gear="' + i + '"><span class="ck">' + (it.kind === 'weapon' ? 'Weapon' : it.kind === 'skill' ? 'Skill' : 'Draught') + '</span><span class="cn">' + esc(it.name) + '</span><span class="cd">' + esc(it.desc) + '</span></button>';
-      });
-      h += '</div>';
-      openSheet(h);
-      onAll('[data-gear]', (e, n) => { const it = offer[parseInt(n.getAttribute('data-gear'), 10)]; closeSheet(); cb(it); });
-    } catch (err) { UI.reportError(err, 'chest'); closeSheet(); cb(offer && offer[0]); }
-  };
 
   // ---------------------------------------------------------------- recap
   UI.onRecap = function (info) {
@@ -489,8 +368,8 @@
 
   // ---------------------------------------------------------------- menu
   let abandonArmed = false, wipeArmed = false;
-  // sheets in these modes are the only way forward (bank, recap, death); never drop or cover them
-  function sheetLocked() { return G.mode === 'ash' || G.mode === 'recap' || G.mode === 'dying'; }
+  // sheets in these modes are the only way forward (recap, death); never drop or cover them
+  function sheetLocked() { return G.mode === 'recap' || G.mode === 'dying'; }
   function openMenu() {
     if (sheetLocked()) return;
     G.paused = true; abandonArmed = false; wipeArmed = false;
@@ -531,7 +410,7 @@
       '<div class="kicker">Ashwright</div><h2>You are an ember</h2>' +
       '<p class="lead">You wear a hull of scrap and you carry it down into the Slagfields. When it breaks, you drift home to the forge and whatever you smelted into the ledger stays there.</p>' +
       '<p><b>Cinders</b> bank only at an Ashwalk &mdash; reach one or lose them. <b>Blueprints</b> drop in the deep; you can carry one, and dying carrying one loses it. <b>The Anvil</b> turns carried blueprints into things you keep.</p>' +
-      '<p>In the forge, walk to a station and tap it (or press STRIKE). Down the lift, the dungeon is assembled fresh from hand-made rooms every run.</p>' +
+      '<p>In the forge, walk to a station and tap it (or press STRIKE): the rack on the wall is what you keep, the heap by the furnace is what you have banked. Lay a blueprint on the anvil and hammer it.</p>' +
       '<div class="btnrow"><button class="btn primary" id="i-go">Wake in the forge</button></div>'
     );
     on('#i-go', () => { G.meta.intro = true; G.saveSoon(); closeSheet(); });
@@ -557,11 +436,13 @@
         if (lastHud.hp !== pct) { lastHud.hp = pct; el.hpfill.style.width = pct + '%'; }
         const ht = Math.ceil(hp) + ' / ' + mx;
         if (lastHud.ht !== ht) { lastHud.ht = ht; el.hptext.textContent = ht; }
-        const c = String(run.cindersHeld || 0);
+        const c = String(G.mode === 'ash' ? (G.meta.cinders || 0) : (run.cindersHeld || 0));
         if (lastHud.c !== c) { lastHud.c = c; el['hud-cinders'].innerHTML = 'Cinders <b>' + c + '</b>'; }
         const sp = String(run.sparks || 0);
         if (lastHud.sp !== sp) { lastHud.sp = sp; el['hud-sparks'].innerHTML = 'Sparks <b>' + sp + '</b>'; }
-        const room = G.mode === 'quench' ? ('THE QUENCH &middot; ' + D.enemies[G.quenchId].name.toUpperCase()) : (G.mode === 'ash' && !run.rooms) ? D.stratum : D.stratum + ' &middot; ROOM ' + Math.min(run.roomIdx + 1, run.rooms ? run.rooms.length : 1) + '/' + (run.rooms ? run.rooms.length : 1);
+        const room = G.mode === 'quench' ? ('THE QUENCH &middot; ' + D.enemies[G.quenchId].name.toUpperCase())
+          : G.mode === 'ash' ? ((G.ash && G.ash.phase === 'exit') ? 'THE ASHWALK' : 'THE THRESHOLD')
+          : D.stratum + ' &middot; ROOM ' + Math.min(run.roomIdx + 1, run.rooms ? run.rooms.length : 1) + '/' + (run.rooms ? run.rooms.length : 1);
         if (lastHud.room !== room) { lastHud.room = room; el['hud-room'].innerHTML = room; }
         const tm = G.mode === 'quench' ? 'PRACTICE' : U.fmtTime(run.t || 0);
         if (lastHud.tm !== tm) { lastHud.tm = tm; el['hud-time'].textContent = tm; }
