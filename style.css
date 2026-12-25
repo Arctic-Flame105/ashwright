@@ -11,7 +11,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hi
   overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;
   font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
 #app{position:relative;width:100vw;height:100vh;height:100dvh;overflow:hidden;}
-canvas#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;}
+canvas#cv{position:absolute;inset:0 var(--sar,0px) 0 var(--sal,0px);width:calc(100% - var(--sal,0px) - var(--sar,0px));height:calc(100% - var(--sat,0px) - var(--sab,0px));top:var(--sat,0px);display:block;touch-action:none;}
 .hide{display:none !important;}
 
 /* ---------- HUD ---------- */
@@ -128,14 +128,16 @@ canvas#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-a
 
 /* portrait-locked phone: rotate the whole app 90deg so the game is always sideways.
    The canvas is inset by the (swapped) safe areas so the notch and home indicator never sit on the world. */
-#app.force-land{position:fixed;left:0;top:0;width:100vh;width:100dvh;height:100vw;transform-origin:0 0;background:#070505;
+#app.force-land{position:fixed;left:0;top:0;width:100vh;width:100dvh;height:100vw;transform-origin:0 0;background:#070505;overflow:hidden;
   transform:translateX(100vw) rotate(90deg);
   --sat:env(safe-area-inset-right,0px); --sab:env(safe-area-inset-left,0px);
-  --sal:env(safe-area-inset-top,0px);   --sar:env(safe-area-inset-bottom,0px);}
+  --sal:env(safe-area-inset-top,0px);   --sar:env(safe-area-inset-bottom,0px);
+  /* the notch side always keeps a band for the status bar, even where env() reports 0 */
+  --sal:max(env(safe-area-inset-top,0px), 44px);}
 #app.force-land.flip{transform:translateY(100vw) rotate(-90deg);
   --sat:env(safe-area-inset-left,0px);  --sab:env(safe-area-inset-right,0px);
-  --sal:env(safe-area-inset-bottom,0px); --sar:env(safe-area-inset-top,0px);}
-#app.force-land canvas#cv{inset:0 var(--sar) 0 var(--sal);width:calc(100% - var(--sal) - var(--sar));height:100%;}
+  --sal:env(safe-area-inset-bottom,0px); --sar:env(safe-area-inset-top,0px);
+  --sar:max(env(safe-area-inset-top,0px), 44px);}
 #app.force-land #stickzone{left:var(--sal);}
 #app.force-land #btns{right:calc(var(--sar) + 12px);}
 
