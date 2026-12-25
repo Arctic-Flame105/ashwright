@@ -23,7 +23,7 @@
       x: x, y: y, vx: 0, vy: 0, w: 26, h: 38, face: 1, onGround: false, onPlatform: false, platformStand: false,
       state: 'idle', t: 0, swing: 0, swingDef: null, swung: false, hitSet: new Set(), comboNext: 0, comboT: 0,
       rollDir: 1, rollCD: 0, invuln: 0, flash: 0, dropT: 0, coyote: 0, trailT: 0, stepT: 0,
-      bufAtk: 0, bufRoll: 0, bufSkill: 0, wardT: 0
+      bufAtk: 0, bufRoll: 0, bufSkill: 0, bufJump: 0, wardT: 0
     };
   }
   function toast(msg) { if (AW.UI && AW.UI.toast) AW.UI.toast(msg); }
@@ -73,7 +73,7 @@
     const run = {
       seed: U.newSeed(), depth: 0, rooms: null, roomIdx: 0, t: 0, unbroken: true, afterburnT: 0,
       hp: D.START_HP, maxhp: D.START_HP, sparks: 0, cindersHeld: 0, carried: null, kills: 0,
-      weapons: [G.startWeapon && D.weapons[G.startWeapon] ? G.startWeapon : 'cleaver'], curW: 0, skill: 'bellows', masks: [], skillCD: 0, wb: 0,
+      weapons: [G.startWeapon && D.weapons[G.startWeapon] ? G.startWeapon : 'cleaver'], curW: 0, skill: G.startSkill && D.skills[G.startSkill] ? G.startSkill : 'bellows', masks: [], skillCD: 0, wb: 0,
       newAttacks: {}, seenEnemy: {}
     };
     G.run = run;
@@ -131,6 +131,7 @@
     if (!L) L = m.ledger[type] = { seen: true, killed: 0, deaths: 0, attacks: {}, lastAttack: null };
     L.seen = true;
     if (G.run) G.run.seenEnemy[type] = true;
+    G.saveSoon();
   }
 
   function makeEnemy(type, x, y) {
@@ -282,6 +283,7 @@
     markSeen(type);
     const p = G.player;
     p.x = 140; p.y = GROUND; p.vx = 0; p.vy = 0; p.state = 'idle'; p.invuln = 0.6; p.hp = D.START_HP; p.face = 1;
+    if (G.run) G.run.hp = G.run.maxhp; // the tank mends fully between rounds (HUD + damage read run.hp)
     G.quenchT = 0;
   }
   G.resetQuench = resetQuench;
@@ -330,7 +332,8 @@
     p.coyote = Math.max(0, p.coyote - dt);
     p.wardT = Math.max(0, p.wardT - dt);
     p.dropT = Math.max(0, p.dropT - dt);
-    p.bufAtk = Math.max(0, p.bufAtk - dt); p.bufRoll = Math.max(0, p.bufRoll - dt); p.bufSkill = Math.max(0, p.bufSkill - dt);
+    p.bufAtk = Math.max(0, p.bufAtk - dt); p.bufRoll = Math.max(0, p.bufRoll - dt); p.bufSkill = Math.max(0, p.bufSkill - dt); p.bufJump = Math.max(0, p.bufJump - dt);
+    if (In.pressed.jump) p.bufJump = 0.12;
     if (combat) {
       if (In.pressed.attack) p.bufAtk = 0.18;
       if (In.pressed.roll) p.bufRoll = 0.18;
@@ -365,11 +368,11 @@
       }
     }
 
-    if (In.pressed.jump && (p.onGround || p.coyote > 0) && p.state !== 'roll') {
-      p.vy = JUMP_V; p.onGround = false; p.coyote = 0; AW.sfx('jump');
+    if (p.bufJump > 0 && (p.onGround || p.coyote > 0) && p.state !== 'roll') {
+      p.bufJump = 0; p.vy = JUMP_V; p.onGround = false; p.coyote = 0; AW.sfx('jump');
       burst(p.x, p.y, 3, '#5a3f2e', 90);
     }
-    if (In.pressed.drop && p.onPlatform) { p.dropT = 0.22; p.y += 3; p.onGround = false; }
+    if (In.pressed.drop && p.platformStand) { p.dropT = 0.22; p.y += 3; p.onGround = false; p.coyote = 0; }
 
     p.vy = Math.min(p.vy + GRAV * dt, 1400);
     const prevFeet = p.y;
@@ -377,6 +380,7 @@
     resolveX(p);
     p.y += p.vy * dt;
     resolveY(p, prevFeet);
+    if (p.onGround) p.coyote = 0.1; // standing refreshes the ledge-grace timer
     p.x = clamp(p.x, 14, ROOM_W - 14);
     if (p.y > ROOM_H + 80) { p.y = GROUND; p.vy = 0; }
   }
@@ -575,6 +579,7 @@
       }
     }
     if (def.elite) toast('The Ironbound settles.');
+    G.saveSoon();
   }
 
   // ---------------------------------------------------------------- pickups / fires / projectiles
@@ -767,6 +772,7 @@
     if (!L.attacks[atkId]) {
       L.attacks[atkId] = true;
       if (G.run && !G.run.quench) G.run.newAttacks[e.type + ':' + atkId] = true;
+      G.saveSoon();
     }
   }
 
@@ -890,7 +896,8 @@
         if (AW.UI.onChest) AW.UI.onChest(offer, function (opt) { G.applyGear(opt); G.paused = false; });
       }
     }
-    if (room.cleared && p.x > ROOM_W - 44 && !G.paused) enterNext();
+    const exitX = room.exit ? room.exit.col * TILE + 20 : ROOM_W - 30;
+    if (room.cleared && p.x > exitX - 12 && !G.paused) enterNext();
   }
 
   // ---------------------------------------------------------------- main step
@@ -975,9 +982,10 @@
     G.canvas = canvas; G.ctx = canvas.getContext('2d');
     G.meta = AW.loadMeta();
     G.startWeapon = (G.meta.flags && G.meta.flags.startWeapon) || 'cleaver';
+    G.startSkill = (G.meta.flags && G.meta.flags.startSkill) || 'bellows';
+    if (!D.skills[G.startSkill]) G.startSkill = 'bellows';
     if (AW.Snd) AW.Snd.setOn(!!G.meta.sound);
     G.resize();
-    window.addEventListener('resize', function () { G.resize(); });
     G.initForge();
     G.lastTs = 0; G.acc = 0;
     requestAnimationFrame(loop);
@@ -1445,6 +1453,17 @@
     halo.addColorStop(0, 'rgba(255,150,60,.18)'); halo.addColorStop(1, 'rgba(255,120,40,0)');
     ctx.fillStyle = halo; ctx.beginPath(); ctx.ellipse(x, y - 4, 92, 22, 0, 0, 6.3); ctx.fill();
     ctx.fillStyle = 'rgba(3,5,7,.5)'; ctx.beginPath(); ctx.ellipse(x, y + 2, 17, 4.5, 0, 0, 6.3); ctx.fill();
+    // Kiln Ward: a warm shell that dims as it runs out
+    if (p.wardT > 0) {
+      const wk = Math.min(1, p.wardT / 3), pulse = 0.7 + 0.3 * Math.sin(G.t * 12);
+      ctx.save();
+      const wg = ctx.createRadialGradient(x, y - 22, 8, x, y - 22, 42);
+      wg.addColorStop(0, 'rgba(255,214,150,0)'); wg.addColorStop(0.72, 'rgba(255,214,150,' + (0.22 * wk * pulse) + ')'); wg.addColorStop(1, 'rgba(255,214,150,0)');
+      ctx.fillStyle = wg; ctx.beginPath(); ctx.arc(x, y - 22, 42, 0, 6.3); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,224,170,' + (0.35 + 0.5 * wk) * pulse + ')'; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.ellipse(x, y - 22, 29, 34, 0, 0, 6.3); ctx.stroke();
+      ctx.restore();
+    }
     if (p.state === 'roll') {
       const k = p.t / 0.26;
       ctx.translate(x, y - 16); ctx.rotate(p.rollDir * k * Math.PI * 2);
@@ -1702,9 +1721,6 @@
       }
     }
   }
-  function abs(v) { return v < 0 ? -v : v; }
-
-  function drawQuenchLabelUnused() {}
   function abs(v) { return v < 0 ? -v : v; }
 
   // ---- forge scene

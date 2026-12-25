@@ -10,11 +10,11 @@ A die–learn–repeat action roguelite for the browser (touch-first). You are a
 
 ```
 Forge (walk around: Lift, Anvil, Ledger, Quench, Ember-Sight)
-  → Lift → Descend
+  → Lift → Descend (pick the weapon and skill you carry from the forge)
   → Ashwalk "The Threshold": heal, pick 1 of 3 Masks
   → The Slagfields: 6 assembled rooms (start, combat ×3, elite, exit) + a chest room
   → Ashwalk "The Ashwalk": bank cinders, deliver the carried blueprint,
-       vaults (Swift = under 2:30, Unbroken = no hits), Whetstone, Mask Rack
+       vaults (Swift = under 2:30, Unbroken = no hits), Whetstone
   → Return to the Forge, spend cinders at the Anvil
   (or die anywhere → ember goes home → recap → "Drill it in the Quench")
 ```
@@ -48,7 +48,7 @@ Every enemy telegraphs with the same language, so learning one teaches you all:
 
 ### Build layer (0.1)
 
-2 weapons max (tap the weapon chip to swap), 1 skill, up to 3 Masks. Masks are rules, not numbers.
+2 weapons max (tap the weapon chip to swap), 1 skill, 1 Mask for the run (chosen at the Threshold; more Ashwalks per run will raise it in 0.3). Starting weapon and starting skill are both chosen at the Lift from what you have smelted. Masks are rules, not numbers.
 
 - **Weapons (8):** Cleaver (starter) · Hook · Hatchet (thrown) · Pit Mace · Twinfang · Slag Flail (hits behind you) · Slag Pike (long reach) · Emberbow (flat, fast arrows)
 - **Skills (6):** Bellows (starter) · Kiln Toss · Sparkfall (burst around you) · Ember Dash (invulnerable dash that wounds) · Kiln Ward (3 s of glancing blows) · Slag Totem (spits embers for 6 s)

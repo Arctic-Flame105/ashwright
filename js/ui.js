@@ -75,8 +75,9 @@
     e.preventDefault();
   }
   function tapForgeAt(ax, ay) {
-    // app-space px -> world px (the canvas fills the app)
-    const wx = ax * (G.viewW / (el.cv.clientWidth || 1)) + G.camX;
+    // app-space px -> world px. The canvas can be inset by the safe-area band, so subtract its offset first.
+    const cv = el.cv;
+    const wx = (ax - cv.offsetLeft) * (G.viewW / (cv.clientWidth || 1)) + G.camX;
     for (const s of G.forge.stations) if (Math.abs(wx - s.x) < 74) { AW.sfx('ui'); UI.openStation(s.id); return; }
   }
 
@@ -169,9 +170,12 @@
 
   function sheetLift() {
     const m = G.meta, run = G.run;
-    const gear = G.unlockedGear().map(g => g.name).join(' · ');
-    const ws = G.unlockedGear().filter(g => g.kind === 'weapon');
+    const unlocked = G.unlockedGear();
+    const gear = unlocked.map(g => g.name).join(' · ');
+    const ws = unlocked.filter(g => g.kind === 'weapon');
+    const ss = unlocked.filter(g => g.kind === 'skill');
     const curW = G.startWeapon && D.weapons[G.startWeapon] ? G.startWeapon : 'cleaver';
+    const curS = G.startSkill && D.skills[G.startSkill] ? G.startSkill : 'bellows';
     let wsel = '';
     if (ws.length > 1) {
       wsel = '<p class="foot" style="margin-top:12px">Carry one from the forge</p><div class="choices">';
@@ -180,14 +184,23 @@
       });
       wsel += '</div>';
     }
+    let ssel = '';
+    if (ss.length > 1) {
+      ssel = '<p class="foot" style="margin-top:12px">Carry one skill</p><div class="choices">';
+      ss.forEach((s, i) => {
+        ssel += '<button class="choice ' + (s.ref === curS ? 'sel' : '') + '" data-starts="' + s.ref + '"><span class="ck">Skill ' + (i + 1) + '</span><span class="cn">' + esc(s.name) + '</span><span class="cd">' + esc(s.desc) + '</span></button>';
+      });
+      ssel += '</div>';
+    }
     openSheet(
       '<div class="kicker">The way down</div><h2>The Lift</h2>' +
       '<p class="lead">Six rooms, assembled fresh. An Ashwalk on the far side.</p>' +
       '<div class="sum"><span>Runs <b>' + m.runs + '</b></span><span>Best time <b>' + (m.bestTime == null ? '&mdash;' : U.fmtTime(m.bestTime)) + '</b></span><span>Cinders <b>' + m.cinders + '</b></span><span>Heat <b>' + m.heat + '</b></span></div>' +
-      '<p>Cinders bank only at an Ashwalk. One blueprint carried, one lost. You keep: ' + esc(gear) + '.</p>' + wsel +
+      '<p>Cinders bank only at an Ashwalk. One blueprint carried, one lost. You keep: ' + esc(gear) + '.</p>' + wsel + ssel +
       '<div class="btnrow sticky"><button class="btn primary" id="s-descend">Descend</button><button class="btn ghost" id="s-back">Back</button></div>'
     );
     onAll('[data-startw]', (e, n) => { G.startWeapon = n.getAttribute('data-startw'); G.meta.flags.startWeapon = G.startWeapon; G.saveSoon(); AW.sfx('ui'); sheetLift(); });
+    onAll('[data-starts]', (e, n) => { G.startSkill = n.getAttribute('data-starts'); G.meta.flags.startSkill = G.startSkill; G.saveSoon(); AW.sfx('ui'); sheetLift(); });
     on('#s-descend', () => { closeSheet(true); G.descend(); });
     on('#s-back', () => closeSheet());
   }
@@ -261,7 +274,7 @@
     for (const t of rows) {
       const def = D.enemies[t];
       h += '<div class="row ' + (def.elite ? 'locked' : '') + '"><div><div class="rt">' + esc(def.name) + '</div><div class="rs">killed ' + m.ledger[t].killed + ' · put you out ' + (m.ledger[t].deaths || 0) + ' time' + ((m.ledger[t].deaths || 0) === 1 ? '' : 's') + '</div></div>' +
-        '<button class="btn sm ' + (def.elite ? '' : 'primary') + '" data-drill="' + t + '">Drill</button></div>';
+        '<button class="btn sm ' + (def.elite ? '' : 'primary') + '" data-drill="' + t + '" ' + (def.elite ? 'disabled' : '') + '>Drill</button></div>';
     }
     h += '<div class="btnrow"><button class="btn ghost" id="s-back">Back</button></div>';
     openSheet(h);
@@ -304,7 +317,7 @@
     run.hp = run.maxhp; G.player.hp = run.maxhp;
     const offer = G.maskOffer(3);
     let h = '<div class="kicker">Ashwalk &middot; before the Slagfields</div><h2>The Threshold</h2>' +
-      '<p class="lead">Hull mended. Take one mask &mdash; you can wear three in a run.</p>' + maskChoicesHtml(offer) +
+      '<p class="lead">Hull mended. Take one mask &mdash; it lasts until the run is over.</p>' + maskChoicesHtml(offer) +
       '<p class="foot">Six rooms below. Then an Ashwalk, two vaults: one for speed, one for no hits.</p>' +
       '<div class="btnrow sticky"><button class="btn primary" id="s-enter">Enter the Slagfields</button></div>';
     openSheet(h);
@@ -321,7 +334,7 @@
     setChrome();
     const run = G.run, m = G.meta;
     run.hp = run.maxhp; G.player.hp = run.maxhp;
-    const state = { swift: false, unbroken: false, maskPicked: false, whet: 0, altar: null };
+    const state = { swift: false, unbroken: false, altars: [], whet: 0 };
     drawAshExit(res, state);
   };
 
@@ -346,12 +359,14 @@
       (unOpen ? 'You took no hits in the Slagfields.' : 'Something got through. Not one hit is the price.') + '</div></div>' +
       (unOpen ? (state.unbroken ? '<span class="lc-s">opened</span>' : '<button class="btn sm primary" id="v-unbroken">Open</button>') : '<span class="lc-s">sealed</span>') + '</div>';
 
-    if (state.altar) {
-      h += '<p class="lead" style="margin-top:10px">A vault-kept offering. Take one:</p><div class="choices">';
-      state.altar.forEach((it, i) => {
-        h += '<button class="choice" data-gear="' + i + '"><span class="ck">' + (it.kind === 'weapon' ? 'Weapon' : it.kind === 'skill' ? 'Skill' : 'Draught') + '</span><span class="cn">' + esc(it.name) + '</span><span class="cd">' + esc(it.desc) + '</span></button>';
+    if (state.altars.length) {
+      state.altars.forEach((offer, k) => {
+        h += '<p class="lead" style="margin-top:10px">A vault-kept offering. Take one:</p><div class="choices">';
+        offer.forEach((it, i) => {
+          h += '<button class="choice" data-gear="' + k + '-' + i + '"><span class="ck">' + (it.kind === 'weapon' ? 'Weapon' : it.kind === 'skill' ? 'Skill' : 'Draught') + '</span><span class="cn">' + esc(it.name) + '</span><span class="cd">' + esc(it.desc) + '</span></button>';
+        });
+        h += '</div>';
       });
-      h += '</div>';
     }
 
     // whetstone
@@ -360,29 +375,23 @@
       '10 sparks &rarr; +15% damage for the rest of this run. (' + run.wb + '/3 done &middot; you have ' + run.sparks + ' sparks)</div></div>' +
       '<button class="btn sm" id="v-whet" ' + (run.sparks < G.whetCost || run.wb >= 3 ? 'disabled' : '') + '>Temper</button></div>';
 
-    // mask rack
-    if (!state.maskPicked) {
-      const offer = G.maskOffer(3);
-      if (offer.length) {
-        h += '<p class="foot" style="margin-top:12px">The Mask Rack</p>' + maskChoicesHtml(offer);
-      }
-    }
-
+    // mask rack: masks are chosen at the Threshold now (one per run, until there are more strata)
     h += '<div class="btnrow sticky"><button class="btn primary" id="s-return">Return to the Forge</button></div>';
     openSheet(h);
 
-    onAll('[data-mask]', (e, n) => { G.applyMask(n.getAttribute('data-mask')); state.maskPicked = true; drawAshExit(res, state); });
     if (document.getElementById('v-swift')) on('#v-swift', () => {
       state.swift = true; G.addCinders(D.VAULT_CINDERS); G.meta.stats.vaultsSwift++; AW.sfx('vault'); UI.toast('Swift vault: +' + D.VAULT_CINDERS + ' cinders');
-      state.altar = G.gearOffer(); drawAshExit(res, state);
+      state.altars.push(G.gearOffer()); drawAshExit(res, state);
     });
     if (document.getElementById('v-unbroken')) on('#v-unbroken', () => {
       state.unbroken = true; G.addCinders(D.VAULT_CINDERS); G.meta.stats.vaultsUnbroken++; AW.sfx('vault'); UI.toast('Unbroken vault: +' + D.VAULT_CINDERS + ' cinders');
-      state.altar = G.gearOffer(); drawAshExit(res, state);
+      state.altars.push(G.gearOffer()); drawAshExit(res, state);
     });
     onAll('[data-gear]', (e, n) => {
-      const it = state.altar[parseInt(n.getAttribute('data-gear'), 10)];
-      G.applyGear(it); state.altar = null; drawAshExit(res, state);
+      const parts = n.getAttribute('data-gear').split('-'), k = parseInt(parts[0], 10), i = parseInt(parts[1], 10);
+      const it = state.altars[k] && state.altars[k][i];
+      if (!it) return;
+      G.applyGear(it); state.altars.splice(k, 1); drawAshExit(res, state);
     });
     const wh = document.getElementById('v-whet');
     if (wh) on('#v-whet', () => { if (G.whetstone()) { closeSheet(); G.paused = true; drawAshExit(res, state); } });
@@ -409,7 +418,7 @@
     if (killerDef) {
       h += '<p class="lead">' + esc(killerDef.name) + ' put you out' + (atk ? ' &mdash; <b>' + esc(atk.name) + '</b>.' : '.') + '</p>';
       h += '<p>' + (info.newAttack ? 'You had never seen ' + esc(atk ? atk.name : 'that') + ' before. It is in the Ledger now, with its tell.' :
-        'That is the ' + info.deaths + ' time' + (info.deaths > 1 ? '' : 's') + ' it has put you out. The Ledger has the tell: ' + esc(atk && TELLS[atk.tell] ? TELLS[atk.tell] : 'watch its wind-up') + '.') + '</p>';
+        'That is the ' + info.deaths + ' time' + (info.deaths > 1 ? 's' : '') + ' it has put you out. The Ledger has the tell: ' + esc(atk && TELLS[atk.tell] ? TELLS[atk.tell] : 'watch its wind-up') + '.') + '</p>';
     } else {
       h += '<p class="lead">The hull broke and the ember drifted home.</p>';
     }
@@ -429,7 +438,10 @@
 
   // ---------------------------------------------------------------- menu
   let abandonArmed = false, wipeArmed = false;
+  // sheets in these modes are the only way forward (bank, recap, death); never drop or cover them
+  function sheetLocked() { return G.mode === 'ash' || G.mode === 'recap' || G.mode === 'dying'; }
   function openMenu() {
+    if (sheetLocked()) return;
     G.paused = true; abandonArmed = false; wipeArmed = false;
     drawMenu();
   }
@@ -570,7 +582,10 @@
     bindButton(el.btnAttack, 'attack');
     bindButton(el.btnRoll, 'roll');
     bindButton(el.btnSkill, 'skill');
-    el.btnMenu.addEventListener('click', () => { if (sheetOpen) closeSheet(); else openMenu(); });
+    el.btnMenu.addEventListener('click', () => {
+      if (sheetLocked()) return; // Ashwalk / recap sheets must be answered, not dismissed
+      if (sheetOpen) closeSheet(); else openMenu();
+    });
     bindKeyboard();
     // tapping the canvas on the right half can also poke a forge station
     el.cv.addEventListener('pointerdown', e => {

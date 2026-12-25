@@ -10,8 +10,8 @@ A touch-first, landscape-only browser action roguelite: you are an ember wearing
 
 Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not yet verified on a real iPhone.**
 
-- [x] Full loop: walkable Forge → Lift → Ashwalk (Threshold: heal + 1-of-3 mask) → 6-room stratum (start, 3 combat, elite, exit; some rooms hold a chest) → Ashwalk (bank, deliver, Swift + Unbroken vaults, Whetstone, Mask Rack) → Forge → Anvil
-- [x] Combat: 8 weapons (2 slots, tap the weapon chip to swap), 6 skills, roll with i-frames, input buffering, hitstop/shake/knockback, crits (Afterburn)
+- [x] Full loop: walkable Forge → Lift → Ashwalk (Threshold: heal + 1-of-3 mask) → 6-room stratum (start, 3 combat, elite, exit; some rooms hold a chest) → Ashwalk (bank, deliver, Swift + Unbroken vaults, Whetstone) → Forge → Anvil
+- [x] Combat: 8 weapons (2 slots, tap the weapon chip to swap), 6 skills (starting weapon + skill chosen at the Lift from smelted gear), roll with i-frames, input buffering, hitstop/shake/knockback, crits (Afterburn)
 - [x] 13 Masks, 22 blueprints (every non-starter weapon/skill/mask has one), Ledger, Quench, Ember-Sight
 - [x] 4 enemies sharing one tell vocabulary (glint / orb / ring, red flash at the peak of the wind-up), incl. the Ironbound elite
 - [x] Touch controls (dynamic stick, STRIKE/ROLL/SKILL) + keyboard; forced-landscape rotation so it works with rotation lock on
