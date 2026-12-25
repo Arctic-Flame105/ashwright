@@ -24,6 +24,7 @@ Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not ye
 
 - **Play:** https://arctic-flame105.github.io/ashwright/ (GitHub Pages, built from `main`; a push goes live in ~1 min). Add to Home Screen on the phone.
 - **Local:** `python3 -m http.server 8765` in the repo root, open `http://localhost:8765/`. No build step, no dependencies, no assets.
+- **Cache:** script/style tags carry `?v=YYYYMMDDx` so phones pick up a new build; bump it in `index.html` whenever you push.
 - **Wipe a save:** Menu (☰) → Reset all progress. Save key: `localStorage['ashwright_save_v1']`.
 - **Tests:** none automated. Browser checks have been done by hand: load with a clean save, walk to the Lift with the stick, descend, pick a mask, clear room 1, check `window.__errs` empty. There is also a dev pattern of calling `AW.Game.step(1/60)` in a loop from the console — remember `AW.In.endFrame()` after each step.
 

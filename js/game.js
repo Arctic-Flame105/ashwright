@@ -948,6 +948,16 @@
   // ---------------------------------------------------------------- canvas / loop
   G.resize = function () {
     if (AW.UI && AW.UI.layout) AW.UI.layout();
+    measureCanvas();
+    // a layout change made this frame (rotation class, safe-area vars) can report a stale size once:
+    // measure again on the next frame so the view is always right without waiting for another event
+    if (!G._resizePending) {
+      G._resizePending = true;
+      requestAnimationFrame(function () { G._resizePending = false; measureCanvas(); });
+    }
+  };
+
+  function measureCanvas() {
     const cv = G.canvas;
     G.dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = cv.clientWidth || window.innerWidth, h = cv.clientHeight || window.innerHeight;
@@ -959,8 +969,7 @@
       cv.width / 2, cv.height * 0.56, Math.max(cv.width, cv.height) * 0.80);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(0.62, 'rgba(0,0,0,.16)'); vg.addColorStop(1, 'rgba(8,5,4,.62)');
     G.vig = vg;
-    if (AW.UI) AW.UI.onResize && AW.UI.onResize();
-  };
+  }
 
   G.init = function (canvas) {
     G.canvas = canvas; G.ctx = canvas.getContext('2d');

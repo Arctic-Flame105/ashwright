@@ -438,6 +438,7 @@
     let h = '<div class="kicker">Ashwright 0.1</div><h2>Menu</h2>' +
       '<p class="lead">Left thumb: move (push up to hop, pull down to drop through). Right thumb: STRIKE, ROLL, SKILL. Keys: A/D move, W or Space jump, J strike, K roll, L skill, E use.</p>' +
       '<div class="row"><div><div class="rt">Sound</div><div class="rs">Synthesised, no assets.</div></div><button class="btn sm" id="m-sound">' + (AW.Snd.on ? 'On' : 'Off') + '</button></div>' +
+      '<div class="row"><div><div class="rt">Turn the layout over</div><div class="rs">Swaps which side of the screen the notch sits on when the phone is locked upright.</div></div><button class="btn sm" id="m-flip">' + ((G.meta.flags && G.meta.flags.landFlip) ? 'Flipped' : 'Normal') + '</button></div>' +
       '<div class="row"><div><div class="rt">How the loop pays</div><div class="rs">Cinders bank only at an Ashwalk. Blueprints are lost if you die carrying one. Masks last one run. Smelted blueprints, the Ledger and the Quench last forever.</div></div></div>';
     if (inRun) h += '<div class="row"><div><div class="rt">Abandon this run</div><div class="rs">' + (abandonArmed ? 'Tap again to lose the hull.' : 'Everything carried is lost.') + '</div></div><button class="btn sm" id="m-abandon">' + (abandonArmed ? 'Confirm' : 'Abandon') + '</button></div>';
     if (G.mode === 'quench') h += '<div class="row"><div><div class="rt">Leave the Quench</div><div class="rs">Back to the forge.</div></div><button class="btn sm" id="m-leavequench">Leave</button></div>';
@@ -445,6 +446,7 @@
     h += '<div class="btnrow"><button class="btn primary" id="m-close">Back</button></div>';
     openSheet(h);
     on('#m-sound', () => { G.meta.sound = !AW.Snd.on; AW.Snd.setOn(G.meta.sound); G.saveSoon(); drawMenu(); });
+    on('#m-flip', () => { G.meta.flags.landFlip = !G.meta.flags.landFlip; G.saveSoon(); AW.Game.resize(); drawMenu(); });
     on('#m-close', () => closeSheet());
     const ab = document.getElementById('m-abandon');
     if (ab) on('#m-abandon', () => {
@@ -528,11 +530,15 @@
   // ---------------------------------------------------------------- layout: always sideways.
   // A portrait-locked phone keeps the viewport portrait, so the whole app is rotated 90deg (CSS) and fills the screen.
   UI.rotated = false;
+  UI.flipped = false;
   UI.layout = function () {
-    const w = window.innerWidth, h = window.innerHeight;
+    const de = document.documentElement;
+    const w = de.clientWidth || window.innerWidth, h = de.clientHeight || window.innerHeight;
     const force = h > w * 1.02;
-    UI.rotated = force;
+    const flip = force && !!(G.meta && G.meta.flags && G.meta.flags.landFlip);
+    UI.rotated = force; UI.flipped = flip;
     document.getElementById('app').classList.toggle('force-land', force);
+    document.getElementById('app').classList.toggle('flip', flip);
     el.cv.style.cssText = '';
     el.stickzone.style.top = '0px';
     el.forgehint.style.bottom = ''; el.forgehint.style.top = '';
@@ -541,8 +547,9 @@
 
   // pointer client coords -> app coords (undo the 90deg rotation: screen (sx,sy) = (W - y, x))
   UI.pt = function (e) {
-    if (UI.rotated) return { x: e.clientY, y: window.innerWidth - e.clientX };
-    return { x: e.clientX, y: e.clientY };
+    if (!UI.rotated) return { x: e.clientX, y: e.clientY };
+    if (UI.flipped) return { x: window.innerWidth - e.clientY, y: e.clientX };
+    return { x: e.clientY, y: window.innerWidth - e.clientX };
   };
 
   // ---------------------------------------------------------------- boot
@@ -579,10 +586,13 @@
 
     window.addEventListener('resize', () => { AW.Game.resize(); });
     window.addEventListener('orientationchange', () => setTimeout(() => AW.Game.resize(), 160));
+    window.addEventListener('pageshow', () => setTimeout(() => AW.Game.resize(), 80));
     if (window.visualViewport) window.visualViewport.addEventListener('resize', () => AW.Game.resize());
 
     G.init(el.cv);
     UI.onResize();
+    // the viewport can still be settling at boot (dvh, rotation lock, standalone launch): re-measure a few times
+    [60, 260, 700, 1400].forEach(ms => setTimeout(() => AW.Game.resize(), ms));
     hud();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
