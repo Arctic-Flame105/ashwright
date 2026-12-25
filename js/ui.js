@@ -253,6 +253,7 @@
     if (!any) return '';
     return Object.keys(groups).map(t => TELLNAME[t] + ': ' + groups[t].join(', ')).join(' \u00b7 ');
   }
+  // only what the player has actually met is ever counted — never the size of the pool (it will keep growing)
   function bpCounts() {
     let found = 0, smelted = 0, owed = 0, delivering = 0;
     for (const id in D.blueprints) {
@@ -261,7 +262,7 @@
       else if (b.found) { found++; delivering++; }
       else owed++;
     }
-    return { found: found, smelted: smelted, owed: owed, delivering: delivering, total: Object.keys(D.blueprints).length };
+    return { found: found, smelted: smelted, owed: owed, delivering: delivering };
   }
 
   // ---------------------------------------------------------------- The Lift: a cage control panel
@@ -320,11 +321,11 @@
     const ids = Object.keys(D.blueprints);
     const delivered = ids.filter(id => m.blueprints[id].found && !m.blueprints[id].smelted);
     const smelted = ids.filter(id => m.blueprints[id].smelted);
-    const c = bpCounts();
+    const c = bpCounts(), ri = G.rackInfo();
     let h = '<div class="stage anvil">' +
       '<div class="bench-rack"><canvas data-rack width="1440" height="80"></canvas></div>' +
       '<div class="bench-head"><div class="bench-sign"><b>The Anvil</b><em>what you carried out</em></div>' +
-        '<div class="bench-meta"><span class="rack-count">Hung on the rack <b>' + c.smelted + '</b> / ' + c.total + '</span>' +
+        '<div class="bench-meta"><span class="rack-count">On the rack <b>' + ri.owned + '</b>' + (delivered.length ? ' &middot; ' + delivered.length + ' paper' + (delivered.length > 1 ? 's' : '') + ' on the bench' : '') + '</span>' +
         '<div class="heap">Cinders <b>' + m.cinders + '</b></div></div></div>' +
       '<div class="bench">';
     if (delivered.length) {
@@ -343,13 +344,11 @@
       h += '<div class="bench-empty"><span>The bench is clear.</span><em>Blueprints drop in the deep &mdash; carry one out to an Ashwalk to the far side and it will be lying here when you get home.</em></div>';
     }
     h += '</div>';
-    if (smelted.length) {
-      const g = { weapon: [], skill: [], mask: [] };
-      smelted.forEach(id => g[D.blueprints[id].kind].push(G.bpName(id)));
-      h += '<div class="hung">' + [['Weapons', g.weapon], ['Skills', g.skill], ['Masks', g.mask]].filter(p => p[1].length)
-        .map(p => '<div><b>' + p[0] + '</b> ' + esc(p[1].join(' \u00b7 ')) + '</div>').join('') + '</div>';
+    const kept = [['Weapons', ri.byKind.weapon], ['Skills', ri.byKind.skill], ['Masks', ri.byKind.mask]].filter(p => p[1].length);
+    if (kept.length) {
+      h += '<div class="hung">' + kept.map(p => '<div><b>' + p[0] + '</b> ' + esc(p[1].join(' \u00b7 ')) + '</div>').join('') + '</div>';
     }
-    h += '<div class="bench-foot"><span>' + (c.owed ? c.owed + ' blueprint' + (c.owed > 1 ? 's' : '') + ' still out in the Slagfields.' : 'Every blueprint is smelted and hung.') + '</span>' +
+    h += '<div class="bench-foot"><span>' + (c.owed ? 'More still out in the Slagfields.' : 'Every blueprint is smelted and hung.') + '</span>' +
       '<button class="btn ghost" id="s-back">Step back from the bench</button></div></div>';
     openSheet(h, 'anvil');
     onAll('[data-lay]', (e, n) => {
@@ -457,27 +456,57 @@
   }
 
   // ---------------------------------------------------------------- The Ember-Sight: the brazier
+  // No totals, ever: the brazier shows debts, not a checklist. Its sight grows with the Ledger —
+  // it shows one debt while the fire is still learning, two once half the creatures are written,
+  // three once all of them are — and it can only name a carrier it has actually met.
+  function emberSight() {
+    const m = G.meta;
+    const types = Object.keys(D.enemies);
+    const pages = types.filter(t => m.ledger[t] && m.ledger[t].seen).length;
+    const frac = types.length ? pages / types.length : 1;
+    const tier = frac >= 1 ? 3 : frac >= 0.5 ? 2 : 1;
+    return { tier: tier, pages: pages, types: types };
+  }
+  function carrierLine(id, tier) {
+    const b = D.blueprints[id];
+    if (tier >= 2) {
+      const met = (b.carriers || []).filter(c => G.meta.ledger[c] && G.meta.ledger[c].seen);
+      if (met.length) {
+        const d = D.enemies[met[0]];
+        return 'Carried by ' + (d.elite ? '' : 'a ') + d.name + '.';
+      }
+    }
+    return 'Something down there is carrying it &mdash; the fire cannot say what yet.';
+  }
   function sheetEmbersight() {
     const m = G.meta;
     const owed = Object.keys(D.blueprints).filter(id => !m.blueprints[id].found && !m.blueprints[id].smelted);
-    const total = Object.keys(D.blueprints).length;
+    const es = emberSight();
+    const nShow = owed.length ? Math.min(es.tier, owed.length) : 0;
+    const sub = !owed.length ? 'nothing is owed'
+      : es.tier === 3 ? 'the fire sees all of this place'
+      : es.tier === 2 ? 'the fire sees more than it did'
+      : 'the fire is still learning';
     let h = '<div class="stage ember">' +
-      '<div class="e-head"><b>The Ember-Sight</b><em>' + (owed.length ? owed.length + ' of ' + total + ' still owed' : 'nothing owed') + '</em></div>' +
+      '<div class="e-head"><b>The Ember-Sight</b><em>' + sub + '</em></div>' +
       '<div class="e-body"><div class="brazier"><div class="flames"><i></i><i></i><i></i></div><div class="bowl"></div><div class="stem"></div><div class="base"></div></div><div class="visions"><div class="smoke"><i></i><i></i><i></i></div>';
     if (!owed.length) {
-      h += '<div class="vision"><div class="v-txt"><span class="v-name">Nothing is owed</span><span class="v-desc">Every blueprint is smelted and every peg on the rack is lit. The brazier burns down to coals.</span></div></div>';
+      h += '<div class="vision"><div class="v-txt"><span class="v-name">Nothing is owed</span><span class="v-desc">Every blueprint has been smelted and hung. The brazier burns down to coals.</span></div></div>';
     } else {
-      const show = U.shuffle(Math.random, owed).slice(0, 2);
+      const show = U.shuffle(Math.random, owed).slice(0, nShow);
       for (const id of show) {
         const b = D.blueprints[id];
         h += '<div class="vision"><canvas class="v-seal" data-gear="' + b.kind + '" data-gs="3" width="80" height="80"></canvas>' +
           '<div class="v-txt"><span class="v-kind">' + G.bpKindLabel(id) + ' blueprint</span><span class="v-name">' + esc(G.bpName(id)) + '</span>' +
           '<span class="v-desc">' + esc(G.bpDesc(id)) + '</span>' +
-          '<span class="v-meta">Carried by ' + esc(b.where) + ' &middot; ' + b.cost + ' cinders to smelt</span></div></div>';
+          '<span class="v-meta">' + carrierLine(id, es.tier) + ' &middot; ' + b.cost + ' cinders to smelt</span></div></div>';
       }
     }
+    const hint = !owed.length ? ''
+      : es.tier === 3 ? 'Three debts at a time. The rest change when you look away.'
+      : 'More when the fire has learned more &mdash; every page the Ledger writes widens its sight.';
     h += '</div></div><div class="e-foot">' +
-      '<span class="e-hint">' + (owed.length > 1 ? 'Two at a time. The rest change when you look away.' : '') + '</span>' +
+      '<span class="e-hint">' + hint + '</span>' +
       '<span class="e-btns">' + (owed.length > 1 ? '<button class="btn sm" id="s-look">Turn the brazier</button>' : '') + '<button class="btn ghost" id="s-back">Step back</button></span></div></div>';
     openSheet(h, 'embersight');
     on('#s-look', () => { AW.sfx('ui'); sheetEmbersight(); });

@@ -1892,6 +1892,32 @@
     }
     ctx.restore();
   }
+  // ---- the rack ----------------------------------------------------------------
+  // One fixed slot per catalog item, so an icon never jumps when something new is found.
+  // Only what the ember can actually see is hung: gear it keeps (starter or smelted) and gear whose
+  // blueprint has been carried out and is waiting on the bench. Nothing tells the player how many exist.
+  function gearSlots() {
+    const all = [];
+    for (const id in D.weapons) all.push({ kind: 'weapon', id: id, def: D.weapons[id] });
+    for (const id in D.skills) all.push({ kind: 'skill', id: id, def: D.skills[id] });
+    for (const id in D.masks) all.push({ kind: 'mask', id: id, def: D.masks[id] });
+    return all.map(it => {
+      const owned = !!it.def.starter || smeltedFor(it.kind, it.id);
+      const bp = bpFor(it.kind, it.id);
+      const known = !owned && !!(bp && G.meta.blueprints[bp] && G.meta.blueprints[bp].found);
+      return { kind: it.kind, id: it.id, name: it.def.name, owned: owned, known: known };
+    });
+  }
+  // counts + names for the station sheets (owned = hung and lit; known = blueprint on the bench)
+  G.rackInfo = function () {
+    const out = { owned: 0, known: 0, byKind: { weapon: [], skill: [], mask: [] } };
+    gearSlots().forEach(it => {
+      if (it.owned) { out.owned++; out.byKind[it.kind].push(it.name); }
+      else if (it.known) out.known++;
+    });
+    return out;
+  };
+
   // ---- station-sheet thumbnails (painted onto small canvases in the DOM sheets) ----
   // one gear icon into a caller's context (Lift cards, Anvil paper)
   G.drawGear = function (ctx, kind, x, y, s, owned) { drawGearIcon(ctx, kind, x, y, s, owned); };
@@ -1899,17 +1925,16 @@
   G.drawRackStrip = function (canvas) {
     const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
-    const list = [];
-    for (const id in D.weapons) list.push({ kind: 'weapon', id: id, owned: !!D.weapons[id].starter || smeltedFor('weapon', id) });
-    for (const id in D.skills) list.push({ kind: 'skill', id: id, owned: !!D.skills[id].starter || smeltedFor('skill', id) });
-    for (const id in D.masks) list.push({ kind: 'mask', id: id, owned: !!D.masks[id].starter || smeltedFor('mask', id) });
+    const slots = gearSlots();
     const y = 7;
     ctx.fillStyle = 'rgba(4,7,10,.5)'; ctx.fillRect(0, y + 6, w, 6);
     ctx.fillStyle = '#3a2a1c'; ctx.fillRect(0, y, w, 6);
     ctx.fillStyle = '#6e5438'; ctx.fillRect(0, y, w, 2);
-    const n = list.length, gap = (w - 24) / Math.max(1, n - 1);
+    const n = slots.length, gap = (w - 24) / Math.max(1, n - 1);
     for (let i = 0; i < n; i++) {
-      const px = 12 + i * gap, it = list[i];
+      const it = slots[i];
+      if (!it.owned && !it.known) continue; // not yet found: no peg, no hint
+      const px = 12 + i * gap;
       ctx.fillStyle = '#2a1c13'; ctx.fillRect(px - 1, y + 2, 2, 7);
       if (it.owned) {
         const g = ctx.createRadialGradient(px, y + 20, 1, px, y + 20, 16);
@@ -2338,13 +2363,15 @@
     ctx.fillStyle = 'rgba(4,7,10,.55)'; ctx.fillRect(x0, y + 5, x1 - x0, 8);
     ctx.fillStyle = '#3a2a1c'; ctx.fillRect(x0, y, x1 - x0, 7);
     ctx.fillStyle = '#5a4430'; ctx.fillRect(x0, y, x1 - x0, 2.4);
-    const list = [];
-    for (const id in D.weapons) list.push({ kind: 'weapon', id: id, owned: !!D.weapons[id].starter || smeltedFor('weapon', id) });
-    for (const id in D.skills) list.push({ kind: 'skill', id: id, owned: !!D.skills[id].starter || smeltedFor('skill', id) });
-    for (const id in D.masks) list.push({ kind: 'mask', id: id, owned: !!D.masks[id].starter || smeltedFor('mask', id) });
-    const gap = (x1 - x0 - 40) / Math.max(1, list.length - 1);
-    for (let i = 0; i < list.length; i++) {
-      const px = x0 + 20 + i * gap, it = list[i];
+    // only what you keep or have a blueprint for hangs here — the wall fills in as you find things
+    const slots = gearSlots();
+    const gap = (x1 - x0 - 40) / Math.max(1, slots.length - 1);
+    let kept = 0;
+    for (let i = 0; i < slots.length; i++) {
+      const it = slots[i];
+      if (!it.owned && !it.known) continue; // not yet found: no peg, no silhouette
+      if (it.owned) kept++;
+      const px = x0 + 20 + i * gap;
       ctx.fillStyle = '#2a1c13'; ctx.fillRect(px - 1.4, y + 2, 2.8, 8);
       if (it.owned) {
         const g = ctx.createRadialGradient(px, y + 22, 2, px, y + 22, 22);
@@ -2355,8 +2382,7 @@
     }
     ctx.save();
     ctx.font = '700 8.5px ui-sans-serif,system-ui,sans-serif'; ctx.textAlign = 'center';
-    const kept = list.filter(it => it.owned).length;
-    const label = 'WHAT YOU KEEP  ' + kept + '/' + list.length;
+    const label = 'WHAT YOU KEEP  ' + kept;
     const lw = ctx.measureText(label).width + 14, lx = ROOM_W / 2 - 26;
     // hang the plate just above the beam so it never covers the pegs
     ctx.fillStyle = 'rgba(13,21,28,.94)'; roundRect(ctx, lx - lw / 2, y - 15, lw, 11, 2); ctx.fill();
@@ -2498,9 +2524,8 @@
       return n ? (n === 1 ? 'One thing to drill' : n + ' things to drill') : info.sub;
     }
     if (id === 'embersight') {
-      let n = 0;
-      for (const b in D.blueprints) { const x = m.blueprints[b]; if (!x.found && !x.smelted) n++; }
-      return n ? n + ' still owed' : 'Nothing owed';
+      for (const b in D.blueprints) { const x = m.blueprints[b]; if (!x.found && !x.smelted) return 'Debts unpaid'; }
+      return 'Nothing owed';
     }
     return info.sub;
   }
