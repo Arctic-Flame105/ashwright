@@ -2,7 +2,7 @@
 (function (AW) {
   'use strict';
   const U = AW.U, D = AW.DATA, In = AW.In;
-  const TILE = 40, COLS = 24, ROWS = 10, ROOM_W = COLS * TILE, ROOM_H = ROWS * TILE, VIEW_H = 400;
+  const TILE = 40, COLS = 32, ROWS = 10, ROOM_W = COLS * TILE, ROOM_H = ROWS * TILE, WORLD_H = 400, VIEW_H = 340;
   const GRAV = 1700, JUMP_V = -680, GROUND = 320, SPEED = 215, STEP = 1 / 60;
   const rnd = (a, b) => a + Math.random() * (b - a);
   const sgn = v => (v > 0 ? 1 : v < 0 ? -1 : 0);
@@ -13,7 +13,7 @@
     canvas: null, ctx: null, dpr: 1, viewW: 960, viewH: 400, camX: 0, camXTarget: 0,
     meta: null, run: null, room: null, enemies: [], projs: [], pickups: [], particles: [], texts: [], fires: [],
     player: null, eid: 1, forge: null, dieT: 0, dieInfo: null, quenchId: null, quenchT: 0, lastTs: 0, acc: 0,
-    screenFlash: 0
+    screenFlash: 0, emberT: 0, vig: null
   };
 
   // ---------------------------------------------------------------- helpers
@@ -49,11 +49,12 @@
       floor: GROUND,
       grid: (function () { const g = []; for (let r = 0; r < ROWS; r++) { const line = []; for (let c = 0; c < COLS; c++) line.push(r >= 8 ? '#' : '.'); g.push(line); } return g; })(),
       stations: [
-        { id: 'lift', x: 128 }, { id: 'anvil', x: 300 }, { id: 'ledger', x: 472 }, { id: 'quench', x: 644 }, { id: 'embersight', x: 816 }
+        { id: 'lift', x: 150 }, { id: 'anvil', x: 392 }, { id: 'ledger', x: 634 }, { id: 'quench', x: 876 }, { id: 'embersight', x: 1118 }
       ],
-      near: null
+      near: null,
+      props: makeProps(1337)
     };
-    G.player = newPlayer(210, GROUND);
+    G.player = newPlayer(270, GROUND);
     G.camX = 0; G.camXTarget = 0;
   };
 
@@ -109,6 +110,7 @@
     G.room = room;
     G.enemies = []; G.projs = []; G.pickups = []; G.fires = []; G.particles = []; G.texts = [];
     room.bpDropped = false;
+    if (!room.props) room.props = makeProps((run.seed ^ (i * 7919 + 17)) >>> 0);
     const p = G.player;
     p.x = room.start ? room.start.col * TILE + 20 : 54;
     p.y = GROUND; p.vx = 0; p.vy = 0; p.state = 'idle'; p.invuln = 0.4; p.onGround = true; p.face = 1; p.comboT = 0;
@@ -259,7 +261,7 @@
     const def = D.enemies[enemyId];
     const tile = D.tiles.find(t => t.id === 'flat_ash');
     const p = AW.Gen.parse(tile);
-    const room = { index: 0, purpose: 'quench', tileId: tile.id, tile: tile, grid: p.grid, spawns: [], start: { col: 2, row: 7 }, chest: null, exit: null, cleared: false, enemies: [], chestOpen: true };
+    const room = { index: 0, purpose: 'quench', tileId: tile.id, tile: tile, grid: p.grid, spawns: [], start: { col: 2, row: 7 }, chest: null, exit: null, cleared: false, enemies: [], chestOpen: true, props: makeProps(4242) };
     G.room = room;
     G.run = { quench: true, hp: D.START_HP, maxhp: D.START_HP, masks: [], weapons: ['cleaver'], curW: 0, skill: 'bellows', skillCD: 0, wb: 0, sparks: 0, cindersHeld: 0, carried: null, t: 0, unbroken: true, afterburnT: 0, kills: 0, newAttacks: {}, seenEnemy: {} };
     G.player = newPlayer(120, GROUND);
@@ -832,6 +834,9 @@
   // ---------------------------------------------------------------- main step
   G.step = function (dt) {
     G.t += dt;
+    if (G.mode === 'forge') ambientEmbers(dt, 0.075, 1);
+    else if (G.mode === 'run' || G.mode === 'quench') ambientEmbers(dt, 0.10, 1);
+    else if (G.mode === 'ash' || G.mode === 'recap') ambientEmbers(dt, 0.14, 1);
     if (G.shakeAmt > 0.05) G.shakeAmt *= 0.86; else G.shakeAmt = 0;
     if (G.screenFlash > 0) G.screenFlash = Math.max(0, G.screenFlash - dt);
     stepParticles(dt);
@@ -886,6 +891,10 @@
     const s = Math.max(cv.width / ROOM_W, cv.height / VIEW_H);
     G.viewW = cv.width / s; G.viewH = cv.height / s;
     G.scale = s;
+    const vg = G.ctx.createRadialGradient(cv.width / 2, cv.height * 0.56, Math.min(cv.width, cv.height) * 0.30,
+      cv.width / 2, cv.height * 0.56, Math.max(cv.width, cv.height) * 0.80);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(0.62, 'rgba(0,0,0,.16)'); vg.addColorStop(1, 'rgba(8,5,4,.62)');
+    G.vig = vg;
     if (AW.UI) AW.UI.onResize && AW.UI.onResize();
   };
 
@@ -918,7 +927,8 @@
   // ---------------------------------------------------------------- camera
   function updateCamera(dt) {
     const p = G.player;
-    const target = clamp(p.x - G.viewW * 0.42, 0, Math.max(0, ROOM_W - G.viewW));
+    const look = G.mode === 'forge' ? 0 : clamp((p.face || 1) * 26 + (p.vx || 0) * 0.06, -46, 46);
+    const target = clamp(p.x + look - G.viewW * 0.5, 0, Math.max(0, ROOM_W - G.viewW));
     G.camX += (target - G.camX) * Math.min(1, dt * 7);
     G.camX = clamp(G.camX, 0, Math.max(0, ROOM_W - G.viewW));
   }
@@ -933,53 +943,285 @@
     ctx.fillRect(0, 0, cv.width, cv.height);
     const s = G.scale;
     const shx = (Math.random() * 2 - 1) * G.shakeAmt, shy = (Math.random() * 2 - 1) * G.shakeAmt * 0.6;
-    const offY = (VIEW_H - G.viewH) * s;
+    const offY = (WORLD_H - G.viewH) * s;
     ctx.setTransform(s, 0, 0, s, -G.camX * s + shx * G.dpr, -offY + shy * G.dpr);
     if (G.mode === 'forge' || !G.room) drawForge(ctx);
     else drawWorld(ctx);
     // vignette / flash in device space
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (G.vig) { ctx.fillStyle = G.vig; ctx.fillRect(0, 0, cv.width, cv.height); }
     if (G.screenFlash > 0) { ctx.fillStyle = 'rgba(255,60,40,' + (G.screenFlash * 0.55) + ')'; ctx.fillRect(0, 0, cv.width, cv.height); }
     if (G.mode === 'dying') { ctx.fillStyle = 'rgba(180,60,10,' + Math.min(0.5, G.dieT * 0.6) + ')'; ctx.fillRect(0, 0, cv.width, cv.height); }
   };
 
+  function hash2(a, b) {
+    let h = (a * 374761393 + b * 668265263) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177) | 0;
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+
+  // ---------------- backdrop: bright, foggy distance; dark, detailed play field (Dead Cells value structure)
   function drawBackdrop(ctx, warmth) {
+    const wm = warmth == null ? 0.2 : warmth;
     const g = ctx.createLinearGradient(0, 0, 0, ROOM_H);
-    g.addColorStop(0, '#0b0807'); g.addColorStop(0.62, '#150f0c'); g.addColorStop(1, '#241310');
+    g.addColorStop(0, '#162837'); g.addColorStop(0.34, '#264254'); g.addColorStop(0.62, '#35546a');
+    g.addColorStop(0.84, '#3d5d6c'); g.addColorStop(1, '#243a46');
     ctx.fillStyle = g; ctx.fillRect(0, 0, ROOM_W, ROOM_H);
-    // distant furnace haze
-    const hz = ctx.createRadialGradient(ROOM_W * 0.5, ROOM_H + 40, 30, ROOM_W * 0.5, ROOM_H + 40, 560);
-    hz.addColorStop(0, 'rgba(255,110,30,' + (warmth || 0.18) + ')'); hz.addColorStop(1, 'rgba(255,110,30,0)');
-    ctx.fillStyle = hz; ctx.fillRect(0, 0, ROOM_W, ROOM_H);
-    // parallax chimneys
-    const off = G.camX * 0.55;
-    ctx.fillStyle = '#0a0706';
-    for (let i = 0; i < 7; i++) {
-      const bx = ((i * 190 + 60) - off * 0.6) % (ROOM_W + 200); const x = bx < -100 ? bx + ROOM_W + 200 : bx;
-      const h = 120 + ((i * 37) % 90);
-      ctx.fillRect(x, ROOM_H - 60 - h, 46 + (i % 3) * 14, h + 60);
+
+    // 1. far layer (parallax 0.28): fog-eaten towers, light and low-contrast
+    const farOff = G.camX * 0.72, farSpan = 1500;
+    for (let i = 0; i < 14; i++) {
+      let x = ((i * 150 - farOff) % farSpan + farSpan) % farSpan - 110;
+      const h = 120 + ((i * 53) % 130), w = 46 + ((i * 29) % 44);
+      ctx.fillStyle = 'rgba(96,134,154,.52)';
+      ctx.fillRect(x, 336 - h, w, h + 60);
+      ctx.beginPath(); ctx.moveTo(x, 336 - h); ctx.lineTo(x + w * 0.35, 336 - h - 20); ctx.lineTo(x + w * 0.62, 336 - h + 4);
+      ctx.lineTo(x + w, 336 - h - 12); ctx.lineTo(x + w, 336 - h); ctx.closePath(); ctx.fill();
+      if (i % 3 === 1) {
+        ctx.strokeStyle = 'rgba(96,134,154,.46)'; ctx.lineWidth = 7; ctx.beginPath();
+        ctx.moveTo(x + w, 336 - h * 0.72); ctx.quadraticCurveTo(x + w + 70, 336 - h * 0.72 - 36, x + w + 150, 336 - h * 0.72); ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,186,110,.5)';
+      for (let k = 0; k < 4; k++) { if (hash2(i, k) > 0.5) ctx.fillRect(x + 8 + k * 10, 336 - h + 24 + (k * 19) % 50, 3, 5); }
+    }
+    // haze in front of the far layer (this is what makes distance read as distance)
+    const hzFar = ctx.createLinearGradient(0, 40, 0, 260);
+    hzFar.addColorStop(0, 'rgba(96,140,160,.28)'); hzFar.addColorStop(0.55, 'rgba(108,152,170,.34)'); hzFar.addColorStop(1, 'rgba(80,120,140,.12)');
+    ctx.fillStyle = hzFar; ctx.fillRect(0, 0, ROOM_W, ROOM_H);
+
+    // 2. mid layer (parallax 0.52): chimneys and stacked roofs, a step darker and more saturated
+    const midOff = G.camX * 0.48, midSpan = 1300;
+    for (let i = 0; i < 12; i++) {
+      let x = ((i * 190 - midOff) % midSpan + midSpan) % midSpan - 120;
+      const h = 110 + ((i * 41) % 80), w = 54 + ((i % 3) * 16);
+      ctx.fillStyle = '#2a4155';
+      ctx.fillRect(x, 300 - h, w, h + 60);
+      ctx.fillStyle = '#24455a'; ctx.fillRect(x - 6, 300 - h - 8, w + 12, 10);
+      ctx.fillRect(x + w * 0.5 - 6, 300 - h - 30, 12, 24);
+      ctx.fillStyle = 'rgba(255,176,96,.30)'; ctx.fillRect(x + w * 0.5 - 12, 300 - h - 42, 26, 12);
+      for (let k = 0; k < 2; k++) {
+        if (hash2(i * 3, k) > 0.35) { ctx.fillStyle = 'rgba(255,190,110,.75)'; ctx.fillRect(x + 12 + k * 22, 300 - h + 24 + (k * 26), 8, 11); ctx.fillStyle = 'rgba(20,30,38,.9)'; ctx.fillRect(x + 15.4 + k * 22, 300 - h + 24 + (k * 26), 1.4, 11); }
+      }
+    }
+
+    // 3. warm furnace haze low on the horizon
+    const cx = G.camX + G.viewW * 0.5;
+    const hz0 = ctx.createRadialGradient(cx, ROOM_H + 10, 20, cx, ROOM_H + 10, 480);
+    hz0.addColorStop(0, 'rgba(255,132,52,' + (0.20 + wm * 0.30) + ')'); hz0.addColorStop(0.55, 'rgba(190,86,34,.10)'); hz0.addColorStop(1, 'rgba(120,40,10,0)');
+    ctx.fillStyle = hz0; ctx.fillRect(0, 0, ROOM_W, ROOM_H);
+
+    // 4. slow light shafts falling from above
+    ctx.save();
+    for (let i = 0; i < 2; i++) {
+      const bx = ((i * 620 + 180) - G.camX * 0.35) % (ROOM_W + 420);
+      const sway = Math.sin(G.t * 0.35 + i * 2) * 14;
+      const a = 0.085 + 0.03 * Math.sin(G.t * 0.6 + i * 1.3);
+      const sh = ctx.createLinearGradient(bx, 0, bx + 190, 340);
+      sh.addColorStop(0, 'rgba(255,214,150,' + (a * 2) + ')'); sh.addColorStop(1, 'rgba(255,190,120,0)');
+      ctx.fillStyle = sh; ctx.beginPath();
+      ctx.moveTo(bx + 60 + sway, 0); ctx.lineTo(bx + 140 + sway, 0); ctx.lineTo(bx + 300, 360); ctx.lineTo(bx + 20, 360); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+
+    // 5. near-back layer (parallax 0.86): low ash mounds behind the play floor
+    const nearOff = G.camX * 0.86, nearSpan = 1100;
+    for (let i = 0; i < 10; i++) {
+      let x = ((i * 140 - nearOff) % nearSpan + nearSpan) % nearSpan - 80;
+      const w = 120 + ((i * 37) % 90), h = 14 + ((i * 23) % 22);
+      ctx.fillStyle = '#152734';
+      ctx.beginPath(); ctx.moveTo(x, 342); ctx.quadraticCurveTo(x + w * 0.5, 342 - h, x + w, 342); ctx.closePath(); ctx.fill();
     }
   }
 
+  // the back wall of the room: brick courses, arched windows, pipes, strong ambient occlusion at the base
+  function drawBackWall(ctx) {
+    const top = 190;
+    const wg = ctx.createLinearGradient(0, top, 0, GROUND);
+    wg.addColorStop(0, 'rgba(33,51,67,.95)'); wg.addColorStop(0.5, 'rgba(24,39,52,.97)'); wg.addColorStop(1, 'rgba(11,18,26,.98)');
+    ctx.fillStyle = wg; ctx.fillRect(0, top, ROOM_W, GROUND - top);
+    // brick courses
+    const bh = 16, bw = 44;
+    for (let y = top, row = 0; y < GROUND; y += bh, row++) {
+      const off = (row % 2) * bw * 0.5;
+      for (let x = -bw + off; x < ROOM_W + bw; x += bw) {
+        const h = hash2(Math.round(x), row + 100);
+        ctx.fillStyle = 'rgba(0,0,0,' + (0.10 + h * 0.16) + ')';
+        ctx.fillRect(x + 1, y + 1, bw - 2, bh - 2);
+        ctx.fillStyle = 'rgba(160,206,230,' + (0.04 + h * 0.06) + ')';
+        ctx.fillRect(x + 2, y + 2, bw - 7, 2);
+      }
+    }
+    // arched windows
+    for (let i = 0; i < 9; i++) {
+      const wx = 90 + i * 150 + hash2(i, 7) * 44, ww = 40, wy = top + 26, wh = GROUND - wy - 12;
+      ctx.fillStyle = 'rgba(10,16,22,.92)';
+      ctx.beginPath(); ctx.moveTo(wx - 7, GROUND); ctx.lineTo(wx - 7, wy + 26); ctx.quadraticCurveTo(wx + ww / 2, wy - 30, wx + ww + 7, wy + 26); ctx.lineTo(wx + ww + 7, GROUND); ctx.closePath(); ctx.fill();
+      if (hash2(i, 3) > 0.52) {
+        const gl = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+        gl.addColorStop(0, 'rgba(255,196,118,.38)'); gl.addColorStop(0.6, 'rgba(255,150,70,.20)'); gl.addColorStop(1, 'rgba(255,120,50,.04)');
+        ctx.fillStyle = gl;
+        ctx.beginPath(); ctx.moveTo(wx, wy + 30); ctx.quadraticCurveTo(wx + ww / 2, wy - 18, wx + ww, wy + 30); ctx.lineTo(wx + ww, wy + wh); ctx.lineTo(wx, wy + wh); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(14,22,28,.92)'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(wx + ww / 2, wy + 2); ctx.lineTo(wx + ww / 2, wy + wh); ctx.moveTo(wx, wy + 52); ctx.lineTo(wx + ww, wy + 52); ctx.stroke();
+      } else {
+        ctx.fillStyle = 'rgba(8,13,18,.92)';
+        ctx.beginPath(); ctx.moveTo(wx, wy + 30); ctx.quadraticCurveTo(wx + ww / 2, wy - 18, wx + ww, wy + 30); ctx.lineTo(wx + ww, wy + wh); ctx.lineTo(wx, wy + wh); ctx.closePath(); ctx.fill();
+      }
+    }
+    // soot + occlusion so the wall dissolves into the floor
+    const ao = ctx.createLinearGradient(0, GROUND - 110, 0, GROUND);
+    ao.addColorStop(0, 'rgba(6,10,14,0)'); ao.addColorStop(1, 'rgba(6,10,14,.80)');
+    ctx.fillStyle = ao; ctx.fillRect(0, GROUND - 110, ROOM_W, 110);
+    const tp = ctx.createLinearGradient(0, top - 30, 0, top + 30);
+    tp.addColorStop(0, 'rgba(36,58,74,0)'); tp.addColorStop(1, 'rgba(36,58,74,.0)');
+    ctx.fillStyle = tp; ctx.fillRect(0, top - 30, ROOM_W, 60);
+  }
+
+  // rolling mist that hugs the floor (drawn over the floor band, behind the actors)
+  function drawMist(ctx) {
+    ctx.save();
+    const band = ctx.createLinearGradient(0, 280, 0, 350);
+    band.addColorStop(0, 'rgba(170,212,230,0)'); band.addColorStop(0.72, 'rgba(170,212,230,.16)'); band.addColorStop(1, 'rgba(140,188,208,0)');
+    ctx.fillStyle = band; ctx.fillRect(0, 270, ROOM_W, 90);
+    for (let i = 0; i < 4; i++) {
+      const sp = 240 + (i % 3) * 60;
+      let x = ((i * 230 + G.t * (8 + i * 2.2)) % (ROOM_W + 400)) - 200;
+      const y = 310 + (i % 3) * 8;
+      const rg = ctx.createRadialGradient(x, y, 8, x, y, 130);
+      rg.addColorStop(0, 'rgba(180,220,236,.14)'); rg.addColorStop(1, 'rgba(180,220,236,0)');
+      ctx.fillStyle = rg; ctx.beginPath(); ctx.ellipse(x, y, 150, 24, 0, 0, 6.3); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ---------------- tiles: dark stone with a warm lit rim (keeps the play line readable)
   function drawTiles(ctx, grid) {
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
       const ch = grid[r][c]; if (ch === '.') continue;
-      const x = c * TILE, y = r * TILE;
+      const x = c * TILE, y = r * TILE, h = hash2(c, r);
       if (ch === '#') {
-        ctx.fillStyle = '#2a1e18'; ctx.fillRect(x, y, TILE, TILE);
         const above = r > 0 ? grid[r - 1][c] : '.';
-        if (above !== '#') {
-          ctx.fillStyle = '#57402e'; ctx.fillRect(x, y, TILE, 4);
-          ctx.fillStyle = 'rgba(255,138,42,.20)'; ctx.fillRect(x, y, TILE, 2);
-          // hatch
-          ctx.fillStyle = 'rgba(0,0,0,.22)';
-          for (let k = 6; k < TILE; k += 12) ctx.fillRect(x + k, y + 6, 2, 6);
+        const left = c > 0 ? grid[r][c - 1] : '#', right = c < COLS - 1 ? grid[r][c + 1] : '#';
+        // deep dark body so the playable mass reads against the pale background
+        ctx.fillStyle = h < 0.34 ? '#1a2630' : h < 0.68 ? '#1f2d39' : '#16212b';
+        ctx.fillRect(x, y, TILE, TILE);
+        // speckle noise for texture density
+        for (let k = 0; k < 4; k++) {
+          const nx = hash2(c * 7 + k, r * 3 + 1) * (TILE - 6) + 3, ny = hash2(c * 5 + r, k * 11) * (TILE - 8) + 4;
+          ctx.fillStyle = hash2(c + k, r + 2) > 0.5 ? 'rgba(160,200,224,.10)' : 'rgba(0,0,0,.22)';
+          ctx.fillRect(x + nx, y + ny, 2.2, 2.2);
         }
-        ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, TILE - 1, TILE - 1);
+        // stone blocks
+        ctx.fillStyle = 'rgba(0,0,0,.30)';
+        ctx.fillRect(x, y + 19, TILE, 2);
+        ctx.fillRect(x + (r % 2 ? 20 : 10), y, 2, 19);
+        ctx.fillRect(x + (r % 2 ? 10 : 30), y + 21, 2, 19);
+        ctx.fillStyle = 'rgba(120,160,180,.05)'; ctx.fillRect(x + 3, y + 4, TILE - 8, 2);
+        if (above !== '#') {
+          // cool top lip + warm ember kiss from the fires below
+          ctx.fillStyle = '#5f7f96'; ctx.fillRect(x, y, TILE, 5);
+          ctx.fillStyle = 'rgba(255,176,96,.50)'; ctx.fillRect(x, y, TILE, 2);
+          ctx.fillStyle = 'rgba(0,0,0,.40)'; ctx.fillRect(x, y + 5, TILE, 3);
+          if (h > 0.62) { ctx.fillStyle = 'rgba(190,214,226,.28)'; ctx.fillRect(x + 5 + h * 20, y - 3, 2, 3); ctx.fillRect(x + 16 + h * 8, y - 2, 1.5, 2); }
+        }
+        if (above === '.' && left === '.' && right === '.') {
+          ctx.fillStyle = '#3f586c'; ctx.fillRect(x - 2, y - 6, TILE + 4, 8);
+          ctx.fillStyle = 'rgba(255,176,96,.44)'; ctx.fillRect(x - 2, y - 6, TILE + 4, 2);
+          ctx.fillStyle = '#0c1218'; ctx.fillRect(x + 8, y + 11, 4, 4); ctx.fillRect(x + TILE - 12, y + 11, 4, 4);
+        } else {
+          if (left === '.') { ctx.fillStyle = 'rgba(130,172,194,.16)'; ctx.fillRect(x, y + 5, 2, TILE - 5); }
+          if (right === '.') { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x + TILE - 2, y + 5, 2, TILE - 5); }
+        }
+        if (h > 0.94) {
+          ctx.strokeStyle = 'rgba(255,128,44,.42)'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(x + 8, y + 9); ctx.lineTo(x + 17, y + 20); ctx.lineTo(x + 12, y + 33); ctx.stroke();
+        }
       } else if (ch === '=') {
-        ctx.fillStyle = '#3b2a1f'; ctx.fillRect(x, y, TILE, 9);
-        ctx.fillStyle = '#6e5138'; ctx.fillRect(x, y, TILE, 3);
-        ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x + 4, y + 9, 5, 4); ctx.fillRect(x + TILE - 9, y + 9, 5, 4);
+        const lEnd = c === 0 || grid[r][c - 1] !== '=', rEnd = c === COLS - 1 || grid[r][c + 1] !== '=';
+        // warm timber so platforms read as "stand here" against the cold wall
+        ctx.fillStyle = 'rgba(2,5,8,.5)'; ctx.fillRect(x, y + 10, TILE, 12);                  // drop shadow on the wall
+        ctx.fillStyle = '#805732'; ctx.fillRect(x, y, TILE, 10);
+        ctx.fillStyle = '#bd8b52'; ctx.fillRect(x, y, TILE, 3.5);
+        ctx.fillStyle = 'rgba(255,224,170,.75)'; ctx.fillRect(x, y, TILE, 1.8);
+        ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(x, y + 9, TILE, 2);
+        ctx.strokeStyle = 'rgba(6,10,14,.7)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, TILE - 1, 10);
+        ctx.fillStyle = 'rgba(0,0,0,.30)'; ctx.fillRect(x + 19, y + 3, 2, 7);
+        if (lEnd) { ctx.fillStyle = '#2a1c13'; ctx.beginPath(); ctx.moveTo(x, y + 11); ctx.lineTo(x + 12, y + 11); ctx.lineTo(x, y + 23); ctx.closePath(); ctx.fill(); }
+        if (rEnd) { ctx.fillStyle = '#2a1c13'; ctx.beginPath(); ctx.moveTo(x + TILE, y + 11); ctx.lineTo(x + TILE - 12, y + 11); ctx.lineTo(x + TILE, y + 23); ctx.closePath(); ctx.fill(); }
+        if (h > 0.80) { ctx.strokeStyle = 'rgba(22,26,30,.9)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 20, y + 12); ctx.lineTo(x + 20, y + 22 + h * 12); ctx.stroke(); }
+      }
+    }
+  }
+
+  // ---------------- room dressing (deterministic per room, behind the action)
+  function makeProps(seed) {
+    const rng = U.rngFrom(seed);
+    const props = { chains: [], heaps: [], pipes: [] };
+    for (let x = 70; x < ROOM_W - 40; x += 130 + rng() * 120) {
+      const len = 46 + rng() * 110, lantern = rng() < 0.42;
+      props.chains.push({ x: x, len: len, lantern: lantern, ph: rng() * 6.3 });
+    }
+    for (let i = 0; i < 10; i++) props.heaps.push({ x: 40 + rng() * (ROOM_W - 80), w: 40 + rng() * 64, h: 8 + rng() * 15, seed: Math.floor(rng() * 999) });
+    for (let i = 0; i < 3; i++) props.pipes.push({ x: 110 + rng() * (ROOM_W - 220), h: 80 + rng() * 100 });
+    return props;
+  }
+
+  function drawProps(ctx, props, warmth) {
+    if (!props) return;
+    // wall pipes, cold iron
+    for (const q of props.pipes) {
+      ctx.fillStyle = 'rgba(10,16,20,.9)'; ctx.fillRect(q.x, GROUND - q.h, 9, q.h);
+      ctx.fillStyle = 'rgba(140,184,204,.18)'; ctx.fillRect(q.x, GROUND - q.h, 1.8, q.h);
+      ctx.fillStyle = 'rgba(16,26,33,.96)';
+      for (let yy = GROUND - q.h + 14; yy < GROUND; yy += 42) ctx.fillRect(q.x - 2, yy, 13, 5);
+    }
+    // hanging chains + lanterns (the lanterns are the warm points of light)
+    for (const c of props.chains) {
+      const sway = Math.sin(G.t * 0.8 + c.ph) * 1.6;
+      ctx.strokeStyle = 'rgba(12,18,22,.95)'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(c.x, 0); ctx.lineTo(c.x + sway, c.len); ctx.stroke();
+      ctx.fillStyle = 'rgba(34,48,58,.9)';
+      for (let yy = 8; yy < c.len; yy += 14) ctx.fillRect(c.x - 2.6 + (sway * yy / c.len), yy, 5.2, 7);
+      if (c.lantern) {
+        const lx = c.x + sway, ly = c.len + 12, fl = 0.72 + 0.28 * Math.sin(G.t * 7 + c.ph);
+        const rg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 104);
+        rg.addColorStop(0, 'rgba(255,182,96,' + (0.36 * fl + (warmth || 0) * 0.08) + ')'); rg.addColorStop(0.5, 'rgba(255,140,60,.10)'); rg.addColorStop(1, 'rgba(255,140,60,0)');
+        ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(lx, ly, 104, 0, 6.3); ctx.fill();
+        ctx.fillStyle = '#101a20'; ctx.fillRect(lx - 7, ly - 9, 14, 4); ctx.fillRect(lx - 6, ly + 6, 12, 3);
+        ctx.fillStyle = 'rgba(255,206,126,' + (0.9 * fl) + ')'; ctx.fillRect(lx - 5, ly - 5, 10, 11);
+        ctx.fillStyle = 'rgba(255,248,220,' + (0.95 * fl) + ')'; ctx.fillRect(lx - 2, ly - 2, 4, 6);
+      }
+    }
+    // ash heaps, dark on dark with one cold rim
+    for (const hp of props.heaps) {
+      ctx.fillStyle = 'rgba(10,16,21,.95)';
+      ctx.beginPath(); ctx.ellipse(hp.x, GROUND, hp.w * 0.5, hp.h, 0, Math.PI, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(120,166,188,.14)';
+      ctx.beginPath(); ctx.ellipse(hp.x - hp.w * 0.1, GROUND - hp.h * 0.62, hp.w * 0.26, hp.h * 0.16, 0, Math.PI, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(4,8,10,.55)';
+      for (let k = 0; k < 3; k++) { const hh = hash2(hp.seed, k) * hp.w * 0.6; ctx.fillRect(hp.x - hp.w * 0.3 + hh, GROUND - hp.h * 0.35 - k, 3, 2); }
+    }
+  }
+
+  // ---------------- ambient air: embers rising from the fires + pale motes drifting down
+  function ambientEmbers(dt, rate, count) {
+    G.emberT -= dt;
+    if (G.emberT > 0) return;
+    G.emberT = rate;
+    if (G.particles.length > 160) return;
+    const viewL = G.camX - 30, viewW = G.viewW + 60;
+    for (let i = 0; i < count; i++) {
+      const mote = Math.random() < 0.45;
+      if (mote) {
+        addP({ x: viewL + Math.random() * viewW, y: 60 + Math.random() * 220, vx: rnd(-9, 9), vy: rnd(6, 22), life: rnd(2.4, 4.6), max: 4.6, size: rnd(1, 2.2), color: '#cfe6f2', grav: 0 });
+      } else {
+        const big = Math.random() < 0.14;
+        addP({
+          x: viewL + Math.random() * viewW, y: 250 + Math.random() * 170,
+          vx: rnd(-16, 16), vy: -rnd(20, 62), life: rnd(1.6, 3.4), max: 3.4,
+          size: big ? rnd(2.4, 3.6) : rnd(1, 2.2),
+          color: Math.random() < 0.5 ? '#ff8a2a' : (big ? '#ffd27a' : '#ffb04a'), grav: -18
+        });
       }
     }
   }
@@ -1008,7 +1250,10 @@
 
   function drawWorld(ctx) {
     drawBackdrop(ctx, 0.2);
+    drawBackWall(ctx);
+    drawProps(ctx, G.room.props, 0.2);
     drawTiles(ctx, G.room.grid);
+    drawMist(ctx);
     // exit
     if (G.mode === 'run') {
       const ex = G.room.exit ? G.room.exit.col * TILE + 20 : ROOM_W - 30;
@@ -1095,143 +1340,207 @@
     }
   }
 
-  // ---- player art
+  // ---- player art: crimson coat, bone plates, an ember where a head should be
   function drawPlayer(ctx, p) {
     const x = p.x, y = p.y;
     const flash = p.flash > 0;
     const alpha = p.invuln > 0 && p.state !== 'roll' ? (0.55 + 0.45 * Math.sin(G.t * 40)) : 1;
     ctx.save(); ctx.globalAlpha = alpha * (G.mode === 'dying' ? 0.2 : 1);
-    // shadow
-    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(x, y + 2, 16, 4, 0, 0, 6.3); ctx.fill();
+    // ember light pooled on the floor under the hull
+    const halo = ctx.createRadialGradient(x, y - 4, 4, x, y - 4, 92);
+    halo.addColorStop(0, 'rgba(255,150,60,.18)'); halo.addColorStop(1, 'rgba(255,120,40,0)');
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.ellipse(x, y - 4, 92, 22, 0, 0, 6.3); ctx.fill();
+    ctx.fillStyle = 'rgba(3,5,7,.5)'; ctx.beginPath(); ctx.ellipse(x, y + 2, 17, 4.5, 0, 0, 6.3); ctx.fill();
     if (p.state === 'roll') {
       const k = p.t / 0.26;
       ctx.translate(x, y - 16); ctx.rotate(p.rollDir * k * Math.PI * 2);
-      ctx.fillStyle = flash ? '#fff3d0' : '#241812';
+      ctx.fillStyle = flash ? '#fff3d0' : '#e24c20';
       ctx.beginPath(); ctx.arc(0, 0, 15, 0, 6.3); ctx.fill();
-      ctx.strokeStyle = '#ff9a3a'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(0, 0, 15, 0.4, 1.9); ctx.stroke();
-      ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, 6.3); ctx.fill();
+      ctx.fillStyle = flash ? '#fff3d0' : '#f8efdc';
+      ctx.beginPath(); ctx.arc(0, 0, 15, 0.5, 1.1); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
+      const cg = ctx.createRadialGradient(0, 0, 0.5, 0, 0, 13);
+      cg.addColorStop(0, 'rgba(255,236,170,.95)'); cg.addColorStop(0.5, 'rgba(255,140,44,.55)'); cg.addColorStop(1, 'rgba(255,140,44,0)');
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(0, 0, 13, 0, 6.3); ctx.fill();
       ctx.restore(); return;
     }
     ctx.translate(x, y);
     ctx.scale(p.face, 1);
     const run = Math.abs(p.vx) > 60 && p.onGround;
-    const bob = run ? Math.sin(G.t * 22) * 1.5 : 0;
+    const bob = run ? Math.sin(G.t * 22) * 1.6 : Math.sin(G.t * 2.4) * 0.8;
     const lean = clamp(p.vx * 0.00035, -0.12, 0.12);
     ctx.rotate(lean);
-    const body = flash ? '#fff3d0' : '#241812';
+    const coat = flash ? '#fff3d0' : '#e24c20';
+    const coat2 = flash ? '#fff3d0' : '#ff8a3c';
+    const bone = flash ? '#fff3d0' : '#f8efdc';
+    const dark = flash ? '#fff3d0' : '#0f0d11';
+    // trailing scarf (movement read)
+    const sw = Math.sin(G.t * 8) * 4 + clamp(-(p.vx || 0) * 0.05, -11, 11);
+    ctx.strokeStyle = coat2; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-6, -31 + bob); ctx.quadraticCurveTo(-18 + sw * 0.4, -30 + bob + 5, -27 + sw, -23 + bob + 7); ctx.stroke();
     // legs
-    ctx.fillStyle = body;
-    const stride = run ? Math.sin(G.t * 22) * 6 : 0;
-    ctx.fillRect(-8 - stride * 0.4, -14, 6, 14);
-    ctx.fillRect(2 + stride * 0.4, -14, 6, 14);
-    // torso (tapered hull)
-    ctx.beginPath();
-    ctx.moveTo(-11, -14 + bob); ctx.lineTo(11, -14 + bob); ctx.lineTo(9, -32 + bob); ctx.lineTo(-9, -32 + bob); ctx.closePath();
-    ctx.fillStyle = body; ctx.fill();
+    const stride = run ? Math.sin(G.t * 22) * 7 : 0;
+    ctx.fillStyle = dark;
+    ctx.fillRect(-9 - stride * 0.4, -15, 6.5, 15); ctx.fillRect(3 + stride * 0.4, -15, 6.5, 15);
+    ctx.fillStyle = bone; ctx.fillRect(-9 - stride * 0.4, -3, 6.5, 3); ctx.fillRect(3 + stride * 0.4, -3, 6.5, 3);
+    // coat
+    ctx.fillStyle = coat;
+    ctx.beginPath(); ctx.moveTo(-13, -13 + bob); ctx.lineTo(13, -13 + bob); ctx.lineTo(11, -33 + bob); ctx.lineTo(-10, -33 + bob); ctx.closePath(); ctx.fill();
+    // lit side of the coat
+    ctx.fillStyle = coat2;
+    ctx.beginPath(); ctx.moveTo(4, -13 + bob); ctx.lineTo(13, -13 + bob); ctx.lineTo(11, -33 + bob); ctx.lineTo(6, -33 + bob); ctx.closePath(); ctx.fill();
+    // torn hem notch
+    ctx.fillStyle = 'rgba(12,10,12,.75)';
+    ctx.beginPath(); ctx.moveTo(-3, -13 + bob); ctx.lineTo(1, -23 + bob); ctx.lineTo(5, -13 + bob); ctx.closePath(); ctx.fill();
+    // belt
+    ctx.fillStyle = dark; ctx.fillRect(-11, -19 + bob, 22, 3.2);
+    ctx.fillStyle = bone; ctx.fillRect(-2.5, -19.6 + bob, 5, 4.2);
     // shoulder plate
-    ctx.fillStyle = flash ? '#fff3d0' : '#3a2a1e';
-    ctx.beginPath(); ctx.moveTo(-11, -26 + bob); ctx.lineTo(12, -28 + bob); ctx.lineTo(14, -22 + bob); ctx.lineTo(-11, -20 + bob); ctx.closePath(); ctx.fill();
-    // head
-    ctx.fillStyle = body; ctx.beginPath(); ctx.arc(2, -38 + bob, 7.5, 0, 6.3); ctx.fill();
-    // ember eyes
-    ctx.fillStyle = '#ffcf7a';
-    ctx.fillRect(3, -40 + bob, 4, 2.4); ctx.fillRect(9, -40 + bob, 3, 2.4);
-    // chest core glow
-    const g = ctx.createRadialGradient(0, -24 + bob, 1, 0, -24 + bob, 22);
-    g.addColorStop(0, 'rgba(255,214,140,.95)'); g.addColorStop(0.35, 'rgba(255,138,42,.55)'); g.addColorStop(1, 'rgba(255,138,42,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, -24 + bob, 22, 0, 6.3); ctx.fill();
-    ctx.fillStyle = '#fff0c8'; ctx.beginPath(); ctx.arc(0, -24 + bob, 3.2, 0, 6.3); ctx.fill();
-    // masks worn (little glowing marks on the shoulder)
+    ctx.fillStyle = bone;
+    ctx.beginPath(); ctx.moveTo(-13, -27 + bob); ctx.lineTo(13, -30 + bob); ctx.lineTo(15, -24 + bob); ctx.lineTo(-13, -21 + bob); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(40,30,20,.35)'; ctx.fillRect(-13, -22.4 + bob, 28, 1.4);
+    // hood + the ember inside it
+    ctx.fillStyle = dark; ctx.beginPath(); ctx.arc(2, -39 + bob, 8.6, 0, 6.3); ctx.fill();
+    const pr = 0.86 + 0.14 * Math.sin(G.t * 7.3);
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,150,60,.9)'; ctx.shadowBlur = 14;
+    const hg = ctx.createRadialGradient(3.5, -39.5 + bob, 0.6, 3.5, -39.5 + bob, 13 * pr);
+    hg.addColorStop(0, 'rgba(255,250,226,1)'); hg.addColorStop(0.32, 'rgba(255,196,96,.95)'); hg.addColorStop(1, 'rgba(255,110,30,0)');
+    ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(3.5, -39.5 + bob, 13 * pr, 0, 6.3); ctx.fill();
+    ctx.restore();
+    // furnace core in the chest
+    const cg = ctx.createRadialGradient(0, -25 + bob, 0.5, 0, -25 + bob, 11);
+    cg.addColorStop(0, 'rgba(255,232,170,.95)'); cg.addColorStop(0.45, 'rgba(255,150,60,.55)'); cg.addColorStop(1, 'rgba(255,140,50,0)');
+    ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(0, -25 + bob, 11, 0, 6.3); ctx.fill();
+    ctx.fillStyle = '#fff0c8'; ctx.beginPath(); ctx.arc(0, -25 + bob, 2.4, 0, 6.3); ctx.fill();
+    // crisp cold rim on the leading edge so the silhouette reads against the warm wall
+    ctx.strokeStyle = 'rgba(196,228,246,.34)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(2, -39 + bob, 8.6, -1.9, -0.5); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-13, -27 + bob); ctx.lineTo(13, -30 + bob); ctx.stroke();
+    // masks worn: little bone studs on the shoulder
     if (G.run && G.run.masks && G.mode !== 'forge') {
-      for (let i = 0; i < G.run.masks.length; i++) { ctx.fillStyle = '#ffd27a'; ctx.beginPath(); ctx.arc(-8 + i * 8, -33 + bob, 2.2, 0, 6.3); ctx.fill(); }
+      for (let i = 0; i < G.run.masks.length; i++) { ctx.fillStyle = '#fff2d2'; ctx.beginPath(); ctx.arc(-9 + i * 8, -34.5 + bob, 2.2, 0, 6.3); ctx.fill(); }
     }
     // weapon / swoosh
     if (p.state === 'attack' && p.swingDef) {
-      const s = p.swingDef, t = p.t;
+      const sd = p.swingDef, t = p.t;
       const cy = -26 + bob;
-      const reach = (s.reach || 80) * reachMul();
-      if (t >= s.windup && t <= s.windup + s.active + 0.08) {
-        const k = clamp((t - s.windup) / (s.active + 0.08), 0, 1);
+      const reach = (sd.reach || 80) * reachMul();
+      if (t >= sd.windup && t <= sd.windup + sd.active + 0.08) {
+        const k = clamp((t - sd.windup) / (sd.active + 0.08), 0, 1);
         const a0 = -0.95 + k * 1.5, a1 = a0 + 1.1;
         const g2 = ctx.createRadialGradient(0, cy, 8, 0, cy, reach);
-        g2.addColorStop(0, 'rgba(255,220,160,.0)'); g2.addColorStop(0.6, 'rgba(255,190,110,' + (0.5 * (1 - k * 0.6)) + ')'); g2.addColorStop(1, 'rgba(255,138,42,0)');
+        g2.addColorStop(0, 'rgba(255,228,170,0)'); g2.addColorStop(0.55, 'rgba(255,206,140,' + (0.62 * (1 - k * 0.55)) + ')'); g2.addColorStop(1, 'rgba(255,150,60,0)');
         ctx.fillStyle = g2; ctx.beginPath(); ctx.moveTo(0, cy); ctx.arc(0, cy, reach, a0, a1); ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = 'rgba(255,240,210,' + (0.8 * (1 - k * 0.5)) + ')'; ctx.lineWidth = 8 - k * 5;
+        ctx.strokeStyle = 'rgba(255,250,232,' + (0.9 * (1 - k * 0.45)) + ')'; ctx.lineWidth = 8 - k * 5;
         ctx.beginPath(); ctx.arc(0, cy, reach - 6, a0 + 0.15, a1 - 0.1); ctx.stroke();
-      } else if (t < s.windup) {
-        const k = t / s.windup;
-        ctx.strokeStyle = 'rgba(255,240,210,' + (0.35 + 0.4 * k) + ')'; ctx.lineWidth = 2;
+      } else if (t < sd.windup) {
+        const k = t / sd.windup;
+        ctx.strokeStyle = 'rgba(255,250,232,' + (0.4 + 0.45 * k) + ')'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(0, cy, 20 + 6 * k, -1.2, -0.3); ctx.stroke();
       }
-      // weapon shape in hand
-      ctx.strokeStyle = '#d9c2a0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(6, cy + 2); ctx.lineTo(6 + 20, cy - 12 + (t < s.windup ? -10 : 10)); ctx.stroke();
+      // blade in hand
+      ctx.strokeStyle = '#e8e0cf'; ctx.lineWidth = 3.2; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(6, cy + 2); ctx.lineTo(6 + 21, cy - 12 + (t < sd.windup ? -10 : 10)); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,170,90,.55)'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(6, cy + 2); ctx.lineTo(6 + 21, cy - 12 + (t < sd.windup ? -10 : 10)); ctx.stroke();
     }
     ctx.restore();
-
   }
 
-  // ---- enemy art + telegraph vocabulary
+  // ---- enemy art: cold slate bodies, each with its own hot accent so it reads at a glance
   function drawEnemy(ctx, e) {
     const x = e.x, y = e.y, def = e.def;
     const dying = e.state === 'dead';
     ctx.save();
     if (dying) { ctx.globalAlpha = Math.max(0, 1 - e.t / 0.45); ctx.translate(0, e.t * 30); }
     // shadow
-    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(x, y + 2, e.w * 0.55, 5, 0, 0, 6.3); ctx.fill();
+    ctx.fillStyle = 'rgba(3,5,7,.5)'; ctx.beginPath(); ctx.ellipse(x, y + 2, e.w * 0.55, 5, 0, 0, 6.3); ctx.fill();
     // telegraph behind body
     if (e.state === 'windup' && e.atk) drawTell(ctx, e);
-    const body = e.flash > 0 ? '#fff3d0' : '#1b1310';
-    ctx.translate(x, y);
+    const flash = e.flash > 0;
+    const body = flash ? '#fff3d0' : '#22313e';
+    const body2 = flash ? '#fff3d0' : '#31465a';
+    const bob = (e.state === 'chase' || e.state === 'recover') ? Math.sin(G.t * 6 + e.id) * 1.1 : 0;
+    // per-type accent colour
+    const accent = e.type === 'spitter' ? '#b6ff6a' : e.type === 'hound' ? '#ff6a3a' : e.type === 'ironbound' ? '#ff9a3a' : '#ffe9c0';
+    if (!dying) {
+      const accRGB = ({ scrap: '255,233,192', spitter: '182,255,106', hound: '255,106,58', ironbound: '255,154,58' })[e.type] || '255,206,140';
+      const gr = e.h * 1.25 + 20, gy = y - e.h * 0.55;
+      const g0 = ctx.createRadialGradient(x, gy, 4, x, gy, gr);
+      const a0 = e.state === 'windup' ? 0.36 : 0.22;
+      g0.addColorStop(0, 'rgba(' + accRGB + ',' + a0 + ')'); g0.addColorStop(1, 'rgba(' + accRGB + ',0)');
+      ctx.fillStyle = g0; ctx.beginPath(); ctx.arc(x, gy, gr, 0, 6.3); ctx.fill();
+    }
+    ctx.translate(x, y + bob);
     ctx.scale(e.face, 1);
     if (e.type === 'scrap') {
       ctx.fillStyle = body;
       ctx.fillRect(-9, -14, 6, 14); ctx.fillRect(3, -14, 6, 14);
+      ctx.fillStyle = body2;
       ctx.beginPath(); ctx.moveTo(-11, -12); ctx.lineTo(11, -12); ctx.lineTo(8, -36); ctx.lineTo(-8, -36); ctx.closePath(); ctx.fill();
-      // hunched arm with club
+      ctx.fillStyle = 'rgba(150,190,210,.14)'; ctx.fillRect(-9, -34, 16, 2);            // cold rim
       const sw = e.state === 'windup' ? -0.9 : e.state === 'strike' ? 0.9 : -0.2;
       ctx.save(); ctx.translate(8, -32); ctx.rotate(sw);
-      ctx.fillStyle = body; ctx.fillRect(0, -4, 8, 26);
-      ctx.fillStyle = '#4a3526'; ctx.fillRect(2, 20, 16, 8);
+      ctx.fillStyle = body2; ctx.fillRect(0, -4, 8, 26);
+      ctx.fillStyle = '#8a5730'; ctx.fillRect(2, 20, 16, 8);                               // rusted club
+      ctx.fillStyle = 'rgba(255,170,90,.35)'; ctx.fillRect(2, 20, 16, 2);
       ctx.restore();
-      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(3, -42, 7, 0, 6.3); ctx.fill();
-      ctx.fillStyle = '#ff9a3a'; ctx.fillRect(5, -44, 4, 2.5);
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(3, -42, 7.2, 0, 6.3); ctx.fill();
+      ctx.strokeStyle = 'rgba(228,244,255,.75)'; ctx.lineWidth = 2;                           // cold rim on the crown
+      ctx.beginPath(); ctx.arc(3, -42, 7.2, -2.6, -0.7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-10, -35.5); ctx.lineTo(8.5, -36.5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-11, -11); ctx.lineTo(-11, -34); ctx.stroke();               // lit back edge
+      ctx.fillStyle = 'rgba(255,233,192,.95)'; ctx.fillRect(5, -44.4, 5, 2.6);              // bone eye-light
+      ctx.fillStyle = 'rgba(255,233,192,.28)'; ctx.beginPath(); ctx.arc(8, -43.4, 6, 0, 6.3); ctx.fill();
     } else if (e.type === 'spitter') {
       ctx.fillStyle = body;
       ctx.beginPath(); ctx.ellipse(0, -20, 16, 20, 0, 0, 6.3); ctx.fill();
-      ctx.fillStyle = '#2c1e16'; ctx.beginPath(); ctx.ellipse(2, -14, 10, 12, 0, 0, 6.3); ctx.fill();
-      const glow = e.flash > 0 ? 1 : (e.state === 'windup' ? 0.5 + 0.5 * Math.sin(G.t * 30) : 0.55);
-      ctx.fillStyle = 'rgba(255,160,70,' + glow + ')';
-      ctx.beginPath(); ctx.ellipse(6, e.y * 0 - 26, 6, 8, 0, 0, 6.3); ctx.fill();
-      ctx.fillStyle = '#ffcf7a'; ctx.beginPath(); ctx.arc(6, -26, 3, 0, 6.3); ctx.fill();
+      ctx.fillStyle = body2; ctx.beginPath(); ctx.ellipse(2, -14, 10, 12, 0, 0, 6.3); ctx.fill();
+      ctx.strokeStyle = 'rgba(196,255,130,.8)'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, -20, 16, 20, 0, -2.4, -0.7); ctx.stroke();
+      const glow = flash ? 1 : (e.state === 'windup' ? 0.55 + 0.45 * Math.sin(G.t * 30) : 0.6);
+      const gg = ctx.createRadialGradient(7, -26, 1, 7, -26, 15);
+      gg.addColorStop(0, 'rgba(214,255,150,' + (0.95 * glow) + ')'); gg.addColorStop(0.45, 'rgba(150,240,80,' + (0.55 * glow) + ')'); gg.addColorStop(1, 'rgba(120,220,60,0)');
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.ellipse(7, -26, 13, 15, 0, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#e8ffc0'; ctx.beginPath(); ctx.arc(7, -26, 3.4, 0, 6.3); ctx.fill();
     } else if (e.type === 'hound') {
       ctx.fillStyle = body;
       ctx.beginPath(); ctx.ellipse(0, -13, 20, 12, 0, 0, 6.3); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(12, -18); ctx.lineTo(24, -26); ctx.lineTo(20, -10); ctx.closePath(); ctx.fill();
-      // hot spine
-      ctx.fillStyle = 'rgba(255,138,42,' + (e.state === 'windup' ? 1 : 0.7) + ')';
-      for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * 7 - 3, -22); ctx.lineTo(i * 7, -34); ctx.lineTo(i * 7 + 3, -22); ctx.closePath(); ctx.fill(); }
-      ctx.fillStyle = '#ffcf7a'; ctx.fillRect(18, -22, 4, 2.5);
+      ctx.beginPath(); ctx.moveTo(12, -18); ctx.lineTo(25, -27); ctx.lineTo(21, -10); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,196,150,.82)'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, -13, 20, 12, 0, -2.6, -0.6); ctx.stroke();
+      // hot spine, brighter when it is about to lunge
+      const lit = e.state === 'windup' ? 1 : 0.72;
+      ctx.fillStyle = 'rgba(255,106,58,' + lit + ')';
+      for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * 7 - 3, -22); ctx.lineTo(i * 7, -35); ctx.lineTo(i * 7 + 3, -22); ctx.closePath(); ctx.fill(); }
+      ctx.fillStyle = 'rgba(255,220,180,.9)'; ctx.fillRect(18, -23, 5, 2.8);
+      ctx.fillStyle = 'rgba(255,180,110,.35)'; ctx.beginPath(); ctx.arc(21, -22, 7, 0, 6.3); ctx.fill();
     } else if (e.type === 'ironbound') {
       ctx.fillStyle = body;
-      // legs
       ctx.fillRect(-20, -26, 14, 26); ctx.fillRect(8, -26, 14, 26);
-      // torso
+      ctx.fillStyle = body2;
       ctx.beginPath(); ctx.moveTo(-26, -24); ctx.lineTo(26, -24); ctx.lineTo(22, -64); ctx.lineTo(-22, -64); ctx.closePath(); ctx.fill();
-      // head
       ctx.fillStyle = body; ctx.beginPath(); ctx.arc(4, -74, 11, 0, 6.3); ctx.fill();
-      // panel lines
-      ctx.strokeStyle = '#4a3324'; ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(228,244,255,.7)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(4, -74, 11, -2.6, -0.6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-26, -23); ctx.lineTo(-26, -62); ctx.stroke();
+      ctx.fillStyle = 'rgba(150,190,210,.14)'; ctx.fillRect(-24, -63, 46, 2.5);
+      ctx.strokeStyle = '#33485a'; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.moveTo(-22, -48); ctx.lineTo(24, -48); ctx.moveTo(0, -64); ctx.lineTo(0, -24); ctx.stroke();
-      // furnace chest + eyes
-      const g = ctx.createRadialGradient(4, -46, 2, 4, -46, 26);
-      g.addColorStop(0, 'rgba(255,214,140,' + (e.state === 'windup' ? 1 : 0.75) + ')'); g.addColorStop(0.4, 'rgba(255,110,40,.5)'); g.addColorStop(1, 'rgba(255,110,40,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(4, -46, 26, 0, 6.3); ctx.fill();
-      ctx.fillStyle = '#ffcf7a'; ctx.fillRect(2, -77, 5, 3); ctx.fillRect(10, -77, 4, 3);
+      // molten seams in the plating
+      ctx.strokeStyle = 'rgba(255,140,50,' + (e.state === 'windup' ? 0.9 : 0.5) + ')'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(-16, -56); ctx.lineTo(-8, -50); ctx.lineTo(-14, -40); ctx.moveTo(14, -60); ctx.lineTo(8, -52); ctx.stroke();
+      // furnace chest
+      const gg = ctx.createRadialGradient(4, -46, 2, 4, -46, 28);
+      gg.addColorStop(0, 'rgba(255,232,170,' + (e.state === 'windup' ? 1 : 0.8) + ')'); gg.addColorStop(0.42, 'rgba(255,116,44,.5)'); gg.addColorStop(1, 'rgba(255,110,40,0)');
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(4, -46, 28, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#fff3d6'; ctx.fillRect(2, -77.6, 5.4, 3.2); ctx.fillRect(10, -77.6, 4.2, 3.2);
       // big arm
       const sw = e.state === 'windup' ? -1.1 : e.state === 'strike' ? 1.0 : -0.25;
       ctx.save(); ctx.translate(22, -58); ctx.rotate(sw);
       ctx.fillStyle = body; ctx.fillRect(0, -6, 14, 46);
-      ctx.fillStyle = '#3f2d20'; ctx.fillRect(-4, 36, 28, 14);
+      ctx.fillStyle = '#2a3c4c'; ctx.fillRect(-4, 36, 28, 14);
+      ctx.fillStyle = 'rgba(255,150,70,.35)'; ctx.fillRect(-4, 36, 28, 2);
       ctx.restore();
     } else {
       ctx.fillStyle = body; ctx.fillRect(-e.w / 2, -e.h, e.w, e.h);
@@ -1241,8 +1550,8 @@
     // hp bar for elite or recently damaged
     if (!dying && (def.elite || e.hpShow > 0)) {
       const w = e.w + 10, x0 = e.x - w / 2, y0 = e.y - e.h - 16;
-      ctx.fillStyle = 'rgba(10,7,6,.8)'; ctx.fillRect(x0, y0, w, 5);
-      ctx.fillStyle = def.elite ? '#ff8a2a' : '#ffb347'; ctx.fillRect(x0, y0, w * Math.max(0, e.hp / e.maxhp), 5);
+      ctx.fillStyle = 'rgba(6,9,12,.85)'; ctx.fillRect(x0, y0, w, 5);
+      ctx.fillStyle = def.elite ? '#ff8a2a' : '#ffd08a'; ctx.fillRect(x0, y0, w * Math.max(0, e.hp / e.maxhp), 5);
     }
   }
 
@@ -1283,13 +1592,18 @@
         ctx.beginPath(); ctx.ellipse(cx, ground - 2, a.radius, a.radius * 0.32, 0, 0, 6.3); ctx.fill();
         ctx.restore();
       } else {
-        // dash lane
-        const len = (a.range || 240), x0 = bx, x1 = bx + e.face * len * k;
-        ctx.save(); ctx.globalAlpha = 0.25 + 0.45 * k;
-        ctx.fillStyle = 'rgba(255,190,110,.25)';
-        ctx.fillRect(Math.min(x0, x1), ground - (a.h || 34) - 4, Math.abs(x1 - x0), (a.h || 34));
-        ctx.strokeStyle = col; ctx.lineWidth = 2;
-        ctx.strokeRect(Math.min(x0, x1), ground - (a.h || 34) - 4, Math.max(abs(x1 - x0), 0), (a.h || 34));
+        // dash lane: a soft fading band along the ground with a leading edge (never a hard box)
+        const len = (a.range || 240) * k, x0 = bx, x1 = bx + e.face * len;
+        const hh = (a.h || 34) + 6;
+        const lg = ctx.createLinearGradient(x0, 0, x1, 0);
+        lg.addColorStop(0, peak ? 'rgba(255,90,64,.55)' : 'rgba(255,196,120,.48)');
+        lg.addColorStop(0.72, 'rgba(255,160,84,.24)'); lg.addColorStop(1, 'rgba(255,150,70,0)');
+        ctx.save(); ctx.globalAlpha = 0.6 + 0.35 * k;
+        ctx.fillStyle = lg;
+        ctx.fillRect(Math.min(x0, x1), ground - hh, Math.abs(x1 - x0), hh);
+        ctx.fillStyle = peak ? 'rgba(255,96,70,.85)' : 'rgba(255,236,200,.72)';
+        ctx.fillRect(x1 - e.face * 5 - 3, ground - hh, 6, hh);
+        ctx.fillRect(x0 - 3, ground - hh, 6, hh);
         ctx.restore();
       }
     }
@@ -1302,23 +1616,43 @@
   // ---- forge scene
   function drawForge(ctx) {
     drawBackdrop(ctx, 0.34);
+    drawBackWall(ctx);
+    drawProps(ctx, G.forge.props, 0.34);
     drawTiles(ctx, G.forge.grid);
+    drawMist(ctx);
     const st = G.forge.stations;
-    // furnace mouth on the right wall
-    const fx = 900, fy = GROUND;
-    const fg = ctx.createRadialGradient(fx, fy - 40, 10, fx, fy - 40, 190);
-    fg.addColorStop(0, 'rgba(255,190,90,.75)'); fg.addColorStop(0.35, 'rgba(255,110,30,.35)'); fg.addColorStop(1, 'rgba(255,90,20,0)');
-    ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(fx, fy - 40, 190, 0, 6.3); ctx.fill();
-    ctx.fillStyle = '#0c0908'; ctx.beginPath(); ctx.moveTo(fx - 40, fy); ctx.lineTo(fx - 40, fy - 96); ctx.quadraticCurveTo(fx, fy - 150, fx + 40, fy - 96); ctx.lineTo(fx + 40, fy); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = 'rgba(255,150,50,.8)'; ctx.beginPath(); ctx.moveTo(fx - 32, fy); ctx.lineTo(fx - 32, fy - 88); ctx.quadraticCurveTo(fx, fy - 132, fx + 32, fy - 88); ctx.lineTo(fx + 32, fy); ctx.closePath(); ctx.fill();
+    // the forge itself sits in the right wall
+    const fx = ROOM_W - 58, fy = GROUND;
+    const pulse = 0.86 + 0.14 * Math.sin(G.t * 5.3) + 0.06 * Math.sin(G.t * 11.7);
+    const fg = ctx.createRadialGradient(fx, fy - 46, 10, fx, fy - 46, 230);
+    fg.addColorStop(0, 'rgba(255,196,100,' + (0.7 * pulse) + ')'); fg.addColorStop(0.35, 'rgba(255,116,32,' + (0.34 * pulse) + ')'); fg.addColorStop(1, 'rgba(255,90,20,0)');
+    ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(fx, fy - 46, 230, 0, 6.3); ctx.fill();
+    ctx.fillStyle = '#0c0908'; ctx.beginPath(); ctx.moveTo(fx - 46, fy); ctx.lineTo(fx - 46, fy - 112); ctx.quadraticCurveTo(fx, fy - 178, fx + 46, fy - 112); ctx.lineTo(fx + 46, fy); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(30,18,12,.95)'; ctx.fillRect(fx - 52, fy - 118, 104, 12); ctx.fillRect(fx - 16, fy - 150, 32, 26);
+    // inner fire
+    const ig = ctx.createLinearGradient(0, fy, 0, fy - 130);
+    ig.addColorStop(0, 'rgba(255,220,150,' + (0.92 * pulse) + ')'); ig.addColorStop(0.5, 'rgba(255,130,40,.75)'); ig.addColorStop(1, 'rgba(140,40,12,.15)');
+    ctx.fillStyle = ig; ctx.beginPath(); ctx.moveTo(fx - 36, fy); ctx.lineTo(fx - 36, fy - 96); ctx.quadraticCurveTo(fx, fy - 140 - 6 * Math.sin(G.t * 4), fx + 36, fy - 96); ctx.lineTo(fx + 36, fy); ctx.closePath(); ctx.fill();
+    // flames licking up
+    for (let i = 0; i < 5; i++) {
+      const t = G.t * (3 + i * 0.7) + i * 1.7, fh = 26 + 16 * Math.abs(Math.sin(t)), fw = 11 - i;
+      const fxp = fx - 26 + i * 13 + Math.sin(t * 0.7) * 3;
+      ctx.fillStyle = 'rgba(255,' + (180 + i * 12) + ',90,' + (0.5 - i * 0.06) + ')';
+      ctx.beginPath(); ctx.moveTo(fxp - fw, fy - 22); ctx.quadraticCurveTo(fxp - fw * 0.4, fy - 26 - fh * 0.6, fxp, fy - 26 - fh);
+      ctx.quadraticCurveTo(fxp + fw * 0.4, fy - 26 - fh * 0.6, fxp + fw, fy - 22); ctx.closePath(); ctx.fill();
+    }
+    // coal bed
+    ctx.fillStyle = 'rgba(255,150,50,.5)';
+    for (let i = 0; i < 8; i++) ctx.fillRect(fx - 32 + i * 8, fy - 5 - (i % 3), 6, 4);
 
     for (const s of st) {
       const info = D.stations[s.id];
       const near = G.forge.near === s;
       const sx = s.x, sy = GROUND;
       // pedestal
-      ctx.fillStyle = '#241812'; ctx.fillRect(sx - 30, sy - 14, 60, 14);
-      ctx.fillStyle = '#3a2a1e'; ctx.fillRect(sx - 34, sy - 20, 68, 8);
+      ctx.fillStyle = '#16212b'; ctx.fillRect(sx - 30, sy - 14, 60, 14);
+      ctx.fillStyle = '#27394a'; ctx.fillRect(sx - 34, sy - 20, 68, 8);
+      ctx.fillStyle = 'rgba(255,176,96,.40)'; ctx.fillRect(sx - 34, sy - 20, 68, 1.8);
       // icon per station
       ctx.save(); ctx.translate(sx, sy - 20);
       drawStationIcon(ctx, s.id, near);
@@ -1329,23 +1663,28 @@
         g.addColorStop(0, 'rgba(255,180,90,.35)'); g.addColorStop(1, 'rgba(255,180,90,0)');
         ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(sx, sy - 6, 90, 26, 0, 0, 6.3); ctx.fill();
       }
-      // label (on a plate so it stays readable over the scene and never fights the buttons)
+      // hanging iron sign (diegetic; the sub-line only appears when you are standing at it)
       const name = info.name.toUpperCase();
       ctx.textAlign = 'center';
       ctx.font = '700 12px ui-sans-serif,system-ui,sans-serif';
       const nw = ctx.measureText(name).width;
+      const sub = near ? info.sub : '';
       ctx.font = '10.5px ui-sans-serif,system-ui,sans-serif';
-      const sw = ctx.measureText(info.sub).width;
-      const pw = Math.max(nw, sw) + 20;
-      ctx.fillStyle = near ? 'rgba(24,14,8,.92)' : 'rgba(13,10,9,.62)';
-      roundRect(ctx, sx - pw / 2, sy - 148, pw, 40, 9); ctx.fill();
-      if (near) { ctx.strokeStyle = 'rgba(255,180,90,.6)'; ctx.lineWidth = 1; roundRect(ctx, sx - pw / 2, sy - 148, pw, 40, 9); ctx.stroke(); }
+      const sw = sub ? ctx.measureText(sub).width : 0;
+      const pw = Math.max(nw, sw) + 26, ph = sub ? 40 : 26;
+      const px = sx - pw / 2, py = sy - 114 - ph;
+      ctx.strokeStyle = 'rgba(12,18,24,.92)'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(px + 12, py); ctx.lineTo(px + 12, py - 16); ctx.moveTo(px + pw - 12, py); ctx.lineTo(px + pw - 12, py - 16); ctx.stroke();
+      ctx.fillStyle = near ? 'rgba(20,30,38,.96)' : 'rgba(13,21,28,.9)';
+      roundRect(ctx, px, py, pw, ph, 4); ctx.fill();
+      ctx.strokeStyle = near ? 'rgba(255,196,120,.85)' : 'rgba(120,160,180,.32)'; ctx.lineWidth = 1.4;
+      roundRect(ctx, px, py, pw, ph, 4); ctx.stroke();
+      ctx.fillStyle = near ? 'rgba(255,206,140,.9)' : 'rgba(120,160,180,.45)';
+      [[9, 8], [pw - 9, 8], [9, ph - 8], [pw - 9, ph - 8]].forEach(q => { ctx.beginPath(); ctx.arc(px + q[0], py + q[1], 1.8, 0, 6.3); ctx.fill(); });
+      ctx.fillStyle = near ? '#fff0d4' : 'rgba(210,230,242,.86)';
       ctx.font = '700 12px ui-sans-serif,system-ui,sans-serif';
-      ctx.fillStyle = near ? '#ffe6c4' : 'rgba(200,168,136,.78)';
-      ctx.fillText(name, sx, sy - 132);
-      ctx.font = '10.5px ui-sans-serif,system-ui,sans-serif';
-      ctx.fillStyle = near ? 'rgba(255,214,150,.92)' : 'rgba(150,124,102,.68)';
-      ctx.fillText(info.sub, sx, sy - 118);
+      ctx.fillText(name, sx, py + 17);
+      if (sub) { ctx.font = '10.5px ui-sans-serif,system-ui,sans-serif'; ctx.fillStyle = 'rgba(255,206,140,.92)'; ctx.fillText(sub, sx, py + 32); }
       ctx.textAlign = 'left';
     }
     if (G.player) drawPlayer(ctx, G.player);

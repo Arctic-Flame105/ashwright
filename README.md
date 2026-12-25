@@ -65,16 +65,24 @@ Landscape only; portrait shows a "turn your phone sideways" card.
 |---|---|
 | `index.html`, `style.css` | canvas + DOM HUD/sheets/touch controls |
 | `js/core.js` | seeded RNG, save/load, palette-free utilities, synthesised SFX (WebAudio, off by default), input state |
-| `js/data.js` | **all balance and content**: weapons, skills, masks, blueprints, enemies + attacks, room tiles (24×10 ASCII), station text |
+| `js/data.js` | **all balance and content**: weapons, skills, masks, blueprints, enemies + attacks, room tiles (32×10 ASCII), station text |
 | `js/gen.js` | per-stratum plan → picks hand-made room tiles for each purpose → assigns enemy types to anchors |
 | `js/game.js` | player state machine (attack/roll/skill, input buffer), collisions, enemies, projectiles, pickups, fire, rooms, forge, quench, drawing |
 | `js/ui.js` | touch stick + buttons, keyboard, HUD, every sheet (stations, Ashwalk entry/exit, chest, recap, menu, intro) |
 
 ### Editing content
 
-- **Rooms**: ASCII rows in `js/data.js` (`tiles`). `#` solid, `=` one-way platform, `p` player start, `e` enemy anchor, `E` elite anchor, `c` chest, `x` exit. 24 cols × 10 rows, rows 8–9 are ground. Keep the 10-row / 24-wide shape; `padEnd` fills trailing dots.
+- **Rooms**: ASCII rows in `js/data.js` (`tiles`). `#` solid, `=` one-way platform, `p` player start, `e` enemy anchor, `E` elite anchor, `c` chest, `x` exit. 32 cols × 10 rows, rows 8–9 are ground. Keep the 10-row / 32-wide shape; `padEnd` fills trailing dots. Rooms are 1280 px wide against a ~600–740 px view, so the camera can keep the player centred.
 - **Numbers**: enemy HP/speeds/damage live in `js/data.js` → `enemies`. Cinder/spark drop rates are per enemy. Vault pay and the Swift bell are `VAULT_CINDERS` and `SWIFT_BELL`.
 - **Save**: `localStorage['ashwright_save_v1']`. Menu → Reset all progress wipes it.
+
+## Look (calibrated against real Dead Cells frames, 2026-12-24)
+
+- **Value structure is the whole trick**: the distance is *bright, hazy and cool* (blue-grey towers, lit arched windows, fog band) and the play field is *dark and detailed* (slate brick, ember-lit top lips, warm timber platforms). If the background gets dark, the game reads as "barebones" no matter how much stuff is in it.
+- **The hero is the only saturated red-orange thing in the frame**: crimson coat, bone plates, ember head with bloom + a cold rim light. Enemies are mid-slate bodies with a per-type accent glow (scrap = bone, spitter = acid lime, hound = ember orange, Ironbound = molten orange) and a pale rim so they never sink into the wall.
+- Layers, back to front: far towers (parallax .72) → haze → mid chimneys (.52) → warm horizon glow → light shafts → near mounds (.86) → **brick back wall with arched windows** (`drawBackWall`) → hanging chains/lanterns/pipes/heaps (`makeProps`/`drawProps`) → tiles → floor mist → actors → particles (embers + pale motes) → vignette.
+- Camera: `target = player.x + look - viewW/2`, clamped to the room, eased at 7/s; `look` is 26 px in the facing direction. View height is 340 world units (was 400).
+- Perf note: one `draw()` costs ~1.6 ms on the dev PC; don't add per-frame offscreen work without measuring.
 
 ## Roadmap after 0.1
 

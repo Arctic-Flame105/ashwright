@@ -2,7 +2,7 @@
 (function (AW) {
   'use strict';
   const D = () => AW.DATA;
-  const COLS = 24, ROWS = 10, TILE = 40;
+  const COLS = 32, ROWS = 10, TILE = 40;
 
   function parse(tile) {
     const grid = [];
