@@ -69,6 +69,26 @@ All content edits start in `js/data.js`.
 4. Turn on sound and play a full run by ear; tune volumes in `AW.sfx`.
 5. Title screen (the intro sheet is doing this job for now).
 
+### Art direction decision (2026-12-24): no Blender, no real-time 3D
+Reviewed the build with real screenshots (Forge + a Slagfields fight, `bd9d988`). The environment already reads well — layered parallax skyline, brick wall with lit arched windows, lanterns, light shafts, floor mist, hero glow pooled on the floor — and the UI is sharp. The "placeholder" read is **only the actors**: the hero is a circle head + rectangles, enemies are a dark shape + one glowing eye (`game.js` draws everything with `fillRect`/`arc`/radial gradients; zero `drawImage`, zero image assets). So the gap is **character detail and animation, not depth**.
+
+**Decision: Blender / WebGL 3D is a net loss for this project — do not add it.**
+- Breaks the project's core rules: no build step, no deps, no assets, classic `<script>` files that open from `file://`.
+- The phone target is the reason `shadowBlur` is banned and a draw costs ~1.6 ms; a WebGL layer + GLB files is exactly what burns iPhone battery.
+- The look is calibrated against real Dead Cells frames (bright hazy cool distance, dark detailed playfield, hero as the only saturated red-orange). Dead Cells is 2D sprites; moving the renderer to real-time 3D tears up the framing rules the look was tuned to.
+- Side-scroller combat lives on frame read (wind-up → tell flash → hitstop → follow-through). That is sprite-frame / pose work; pre-rendered 3D frames are the hardest way to get it.
+- Cost: every weapon / enemy / mask becomes model → rig → animate → export, against a roadmap whose real work is 0.2 Hull-swap, the second stratum and runes.
+
+**The one version of "Blender" that fits, if ever:** pre-render a rigged model offline to a PNG sprite sheet and ship the PNGs (sprite look stays 2D, shading comes from the bake). Only worth it once a character has a design worth baking — not now.
+
+**What to do instead (cheapest → most work; do in this order):**
+1. **Animate the existing shapes.** The silhouettes are a fine base — they just hold one static pose. Give the hero a real anticipation → swing → follow-through (the arc already draws; it needs a body driving it) and give each enemy a wind-up pose that changes its outline. Biggest feel win per line of code.
+2. **Articulate the hero in canvas 2D** (still procedural, no assets): coat / arm / weapon / scarf as separate transformed segments swinging with combo phase + velocity. That's the Dead Cells silhouette read without any asset pipeline. Applies to `drawPlayer` (game.js ~1975) and the enemy bodies (`drawEnemy` ~2103).
+3. **Play-field density:** add foreground props (grates, embers, rubble) in the play band — the combat strip looks slightly empty next to the rich backdrop.
+4. Keep the `drawBackdrop` / `drawBackWall` / `drawProps` layers untouched — that half is already working.
+
+Do these before any new content (matches Step A order and README's "tuning passes on 0.1 combat feel before new content").
+
 **Step B — 0.2: the two things that make runs different.**
 1. **Hull-swap**: hold STRIKE on an elite's last ~15% HP → prompt appears → you abandon your hull and wear the elite's for the rest of its life (heavy slam, charge). Needs: an elite hull definition, swap prompt UI (one button, big), and the elite to be swappable — the Ironbound already has its moveset separate in data.
 2. **Kiln + Heat**: the Kiln opens in the Forge after the first Ironbound kill; cinders buy gear-quality odds (a second permanent sink). Heat 0–5 toggled at the Lift; beating the Ironbound at your current max Heat drops a Coal for the next tier. Higher Heat: fountains shrank, enemies hit harder, cinders ×2/×3.
@@ -94,7 +114,7 @@ Daily seeded run; outfits for the hull; a second skill slot; more enemies per st
 
 ## 8. Known rough edges
 
-- Enemy and hero animations are single poses plus a swoosh — the biggest remaining "not Dead Cells yet" gap.
+- Enemy and hero animations are single poses plus a swoosh — the biggest remaining "not Dead Cells yet" gap. See the art-direction decision above (no Blender; fix by posing, not by 3D).
 - The HUD's mask line is text; no icons.
 - Dying in the Quench resets the tank but keeps the practice timer running; harmless.
 - Sheet content is rebuilt with `innerHTML` on each re-render (fine for now; if a list ever gets long, restore scroll position like the Tiny Town notes say).
