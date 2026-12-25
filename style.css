@@ -51,11 +51,11 @@ canvas#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-a
   background:radial-gradient(circle at 40% 35%,rgba(255,194,102,.55),rgba(255,138,42,.18));border:1px solid rgba(255,194,102,.5);}
 #btns{position:absolute;right:calc(env(safe-area-inset-right) + 12px);bottom:calc(env(safe-area-inset-bottom) + 12px);
   width:236px;height:206px;pointer-events:none;}
-.tbtn{position:absolute;pointer-events:auto;touch-action:none;border:1px solid rgba(255,194,102,.4);border-radius:50%;
-  background:radial-gradient(circle at 40% 32%,rgba(70,42,22,.86),rgba(21,14,11,.9));color:var(--ink);
-  display:flex;align-items:center;justify-content:center;transition:transform .09s var(--ease),background .1s;}
+.tbtn{position:absolute;pointer-events:auto;touch-action:none;border:1px solid rgba(255,194,102,.36);border-radius:50%;
+  background:radial-gradient(circle at 40% 32%,rgba(70,42,22,.8),rgba(21,14,11,.82));color:var(--ink);opacity:.84;
+  display:flex;align-items:center;justify-content:center;transition:transform .09s var(--ease),background .1s,opacity .1s;}
 .tbtn span{font-size:12px;font-weight:700;letter-spacing:.1em;pointer-events:none;}
-.tbtn.pressed{transform:scale(.92);background:radial-gradient(circle at 40% 32%,rgba(160,84,28,.95),rgba(50,26,10,.95));}
+.tbtn.pressed{transform:scale(.92);opacity:1;background:radial-gradient(circle at 40% 32%,rgba(160,84,28,.95),rgba(50,26,10,.95));}
 .tbtn.dim{opacity:.45;}
 #btnAttack{right:0;bottom:0;width:100px;height:100px;}
 #btnRoll{right:104px;bottom:4px;width:78px;height:78px;}
