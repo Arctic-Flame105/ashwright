@@ -70,10 +70,15 @@
 
   // ---------------------------------------------------------------- run lifecycle
   G.descend = function () {
+    // only carry gear the forge has actually unlocked (a reset save or stale flag can point at a locked item)
+    const unlocked = G.unlockedGear();
+    const pick = (ref, kind, fallback) => (unlocked.some(g => g.kind === kind && g.ref === ref) ? ref : fallback);
+    G.startWeapon = pick(G.startWeapon, 'weapon', 'cleaver');
+    G.startSkill = pick(G.startSkill, 'skill', 'bellows');
     const run = {
       seed: U.newSeed(), depth: 0, rooms: null, roomIdx: 0, t: 0, unbroken: true, afterburnT: 0,
       hp: D.START_HP, maxhp: D.START_HP, sparks: 0, cindersHeld: 0, carried: null, kills: 0,
-      weapons: [G.startWeapon && D.weapons[G.startWeapon] ? G.startWeapon : 'cleaver'], curW: 0, skill: G.startSkill && D.skills[G.startSkill] ? G.startSkill : 'bellows', masks: [], skillCD: 0, wb: 0,
+      weapons: [G.startWeapon], curW: 0, skill: G.startSkill, masks: [], skillCD: 0, wb: 0,
       newAttacks: {}, seenEnemy: {}
     };
     G.run = run;
@@ -491,7 +496,7 @@
       for (let i = 0; i < 16; i++) addP({ x: p.x + p.face * rnd(10, reach), y: p.y - 46 + rnd(-40, 40), vx: p.face * rnd(120, 420), vy: rnd(-60, 60), life: rnd(0.2, 0.45), max: 0.45, size: rnd(2, 5), color: i % 2 ? '#ffb347' : '#ff7a2a', grav: -40 });
       AW.sfx('breath'); shake(4); hitstop(0.04);
     } else if (run.skill === 'kiln') {
-      G.projs.push({ type: 'pot', x: p.x + p.face * 18, y: p.y - 30, vx: p.face * 320, vy: -260, dmg: def.dmg * dmgMul(), radius: def.radius, knock: def.knock, from: 'player', life: 3, r: 9 });
+      G.projs.push({ type: 'pot', x: p.x + p.face * 18, y: p.y - 30, vx: p.face * 320, vy: -260, dmg: def.dmg * dmgMul(), radius: def.radius, knock: def.knock, from: 'player', life: 3, r: 9, hit: new Set() });
       AW.sfx('swing');
     } else if (run.skill === 'sparkfall') {
       const cy = p.y - 26;
@@ -660,9 +665,9 @@
         if (b.life > 0 && U.aabb({ x: b.x - b.r, y: b.y - b.r, w: b.r * 2, h: b.r * 2 }, pb)) { hurtPlayer(b.dmg, b.src, b.srcAtk, b.x); b.life = 0; }
       } else {
         for (const e of G.enemies) {
-          if (e.hp <= 0 || b.hit.has(e.id)) continue;
+          if (e.hp <= 0 || (b.hit && b.hit.has(e.id))) continue;
           if (U.aabb({ x: b.x - b.r, y: b.y - b.r, w: b.r * 2, h: b.r * 2 }, enemyBox(e))) {
-            b.hit.add(e.id);
+            if (b.hit) b.hit.add(e.id);
             hitEnemy(e, b.dmg, 180, sgn(b.vx) || 1, false, 0, null, true);
             if (b.type === 'axe') b.life = 0;
           }
@@ -966,6 +971,7 @@
 
   function measureCanvas() {
     const cv = G.canvas;
+    G._pausedDrawn = false; // a resize clears the canvas, so a paused scene must be redrawn once
     G.dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = cv.clientWidth || window.innerWidth, h = cv.clientHeight || window.innerHeight;
     cv.width = Math.round(w * G.dpr); cv.height = Math.round(h * G.dpr);
@@ -998,11 +1004,18 @@
     let dt = (ts - G.lastTs) / 1000; G.lastTs = ts;
     if (dt > 0.12) dt = 0.12;
     G.acc += dt;
-    let n = 0;
-    while (G.acc >= STEP && n < 5) { G.step(STEP); G.acc -= STEP; n++; }
-    if (n >= 5) G.acc = 0;
-    G.draw();
-    In.endFrame();
+    try {
+      let n = 0;
+      while (G.acc >= STEP && n < 5) { G.step(STEP); G.acc -= STEP; n++; }
+      if (n >= 5) G.acc = 0;
+      G.draw();
+    } catch (err) {
+      // one bad frame must not freeze the game or leave buffered input stuck
+      G.acc = 0;
+      if (AW.UI && AW.UI.reportError) AW.UI.reportError(err); else console.error(err);
+    } finally {
+      In.endFrame();
+    }
   }
 
   // ---------------------------------------------------------------- camera
@@ -1018,6 +1031,14 @@
   G.draw = function () {
     const ctx = G.ctx, cv = G.canvas;
     if (!ctx) return;
+    // while paused (a sheet / the menu covers the world) the scene is static: draw it once, then stop
+    // re-rendering the canvas under the overlay (cheap on phone GPU/battery, keeps sheet opens snappy)
+    if (G.paused) {
+      if (G._pausedDrawn) return;
+      G._pausedDrawn = true;
+    } else {
+      G._pausedDrawn = false;
+    }
     updateCamera(1 / 60);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#0d0a09';
@@ -1402,9 +1423,11 @@
     } else if (k.type === 'bp') {
       const yy = k.y + bob;
       ctx.save(); ctx.translate(k.x, yy);
-      ctx.shadowColor = '#ffb347'; ctx.shadowBlur = 16;
+      // soft halo drawn as a gradient (canvas shadowBlur is very slow on iOS)
+      const hg = ctx.createRadialGradient(0, 0, 2, 0, 0, 28);
+      hg.addColorStop(0, 'rgba(255,190,90,.5)'); hg.addColorStop(0.6, 'rgba(255,170,70,.2)'); hg.addColorStop(1, 'rgba(255,150,60,0)');
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(0, 0, 28, 0, 6.3); ctx.fill();
       ctx.fillStyle = '#f0d9a8'; ctx.fillRect(-11, -14, 22, 28);
-      ctx.shadowBlur = 0;
       ctx.fillStyle = '#b98a4a'; ctx.fillRect(-11, -14, 22, 4); ctx.fillRect(-11, 10, 22, 4);
       ctx.fillStyle = '#4a2c12'; ctx.fillRect(-6, -6, 12, 2); ctx.fillRect(-6, -1, 9, 2); ctx.fillRect(-6, 4, 11, 2);
       ctx.restore();
@@ -1514,12 +1537,13 @@
     // hood + the ember inside it
     ctx.fillStyle = dark; ctx.beginPath(); ctx.arc(2, -39 + bob, 8.6, 0, 6.3); ctx.fill();
     const pr = 0.86 + 0.14 * Math.sin(G.t * 7.3);
-    ctx.save();
-    ctx.shadowColor = 'rgba(255,150,60,.9)'; ctx.shadowBlur = 14;
+    // wide soft bloom first, then the ember itself (radial gradients, not shadowBlur: shadowBlur stalls iOS)
+    const hb = ctx.createRadialGradient(3.5, -39.5 + bob, 5, 3.5, -39.5 + bob, 30 * pr);
+    hb.addColorStop(0, 'rgba(255,170,80,.30)'); hb.addColorStop(0.5, 'rgba(255,140,60,.12)'); hb.addColorStop(1, 'rgba(255,120,40,0)');
+    ctx.fillStyle = hb; ctx.beginPath(); ctx.arc(3.5, -39.5 + bob, 30 * pr, 0, 6.3); ctx.fill();
     const hg = ctx.createRadialGradient(3.5, -39.5 + bob, 0.6, 3.5, -39.5 + bob, 13 * pr);
     hg.addColorStop(0, 'rgba(255,250,226,1)'); hg.addColorStop(0.32, 'rgba(255,196,96,.95)'); hg.addColorStop(1, 'rgba(255,110,30,0)');
     ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(3.5, -39.5 + bob, 13 * pr, 0, 6.3); ctx.fill();
-    ctx.restore();
     // furnace core in the chest
     const cg = ctx.createRadialGradient(0, -25 + bob, 0.5, 0, -25 + bob, 11);
     cg.addColorStop(0, 'rgba(255,232,170,.95)'); cg.addColorStop(0.45, 'rgba(255,150,60,.55)'); cg.addColorStop(1, 'rgba(255,140,50,0)');

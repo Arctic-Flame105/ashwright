@@ -158,14 +158,42 @@
     Array.prototype.forEach.call(el.sheet.querySelectorAll(sel), n => n.addEventListener('click', function (e) { fn(e, n); }));
   }
 
+  // ---------------------------------------------------------------- error reporter
+  // Anything that throws gets a visible, dismissible note (plus window.__errs for tooling) so a bug on a
+  // phone with no console is readable, and one bad frame can't leave the game paused or silent.
+  const errSeen = {};
+  let errBar = null;
+  UI.reportError = function (err, where) {
+    const msg = String((err && (err.stack || err.message)) || err);
+    const key = (where || '') + '|' + msg.split('\n')[0];
+    console.error(err);
+    (window.__errs = window.__errs || []).push(key);
+    if (errSeen[key]) return;
+    errSeen[key] = true;
+    if (!errBar) {
+      errBar = document.createElement('div'); errBar.id = 'errbar';
+      errBar.addEventListener('click', () => { errBar.style.display = 'none'; });
+      (document.getElementById('app') || document.body).appendChild(errBar);
+    }
+    errBar.textContent = 'Error' + (where ? ' (' + where + ')' : '') + ': ' + msg.split('\n').slice(0, 2).join(' ');
+    errBar.style.display = 'block';
+  };
+
   // ---------------------------------------------------------------- station sheets
   UI.openStation = function (id) {
     G.paused = true;
-    if (id === 'lift') return sheetLift();
-    if (id === 'anvil') return sheetAnvil();
-    if (id === 'ledger') return sheetLedger();
-    if (id === 'quench') return sheetQuench();
-    if (id === 'embersight') return sheetEmbersight();
+    try {
+      if (id === 'lift') return sheetLift();
+      if (id === 'anvil') return sheetAnvil();
+      if (id === 'ledger') return sheetLedger();
+      if (id === 'quench') return sheetQuench();
+      if (id === 'embersight') return sheetEmbersight();
+      G.paused = false; // unknown station: never stay paused with no sheet
+    } catch (err) {
+      // a sheet that fails to build must not freeze the forge
+      G.paused = false; sheetOpen = false; el.sheet.classList.add('hide');
+      UI.reportError(err, 'station:' + id);
+    }
   };
 
   function sheetLift() {
@@ -313,31 +341,49 @@
   }
   UI.onAshEntry = function () {
     setChrome();
-    const run = G.run;
-    run.hp = run.maxhp; G.player.hp = run.maxhp;
-    const offer = G.maskOffer(3);
-    let h = '<div class="kicker">Ashwalk &middot; before the Slagfields</div><h2>The Threshold</h2>' +
-      '<p class="lead">Hull mended. Take one mask &mdash; it lasts until the run is over.</p>' + maskChoicesHtml(offer) +
-      '<p class="foot">Six rooms below. Then an Ashwalk, two vaults: one for speed, one for no hits.</p>' +
-      '<div class="btnrow sticky"><button class="btn primary" id="s-enter">Enter the Slagfields</button></div>';
-    openSheet(h);
-    onAll('[data-mask]', (e, n) => {
-      G.applyMask(n.getAttribute('data-mask'));
-      n.classList.add('sel');
-      Array.prototype.forEach.call(el.sheet.querySelectorAll('[data-mask]'), b => { if (b !== n) b.disabled = true; });
-    });
-    on('#s-enter', () => { closeSheet(true); G.enterStratum(); });
+    try {
+      const run = G.run;
+      run.hp = run.maxhp; G.player.hp = run.maxhp;
+      const offer = G.maskOffer(3);
+      let h = '<div class="kicker">Ashwalk &middot; before the Slagfields</div><h2>The Threshold</h2>' +
+        '<p class="lead">Hull mended. Take one mask &mdash; it lasts until the run is over.</p>' + maskChoicesHtml(offer) +
+        '<p class="foot">Six rooms below. Then an Ashwalk, two vaults: one for speed, one for no hits.</p>' +
+        '<div class="btnrow sticky"><button class="btn primary" id="s-enter">Enter the Slagfields</button></div>';
+      openSheet(h);
+      onAll('[data-mask]', (e, n) => {
+        G.applyMask(n.getAttribute('data-mask'));
+        n.classList.add('sel');
+        Array.prototype.forEach.call(el.sheet.querySelectorAll('[data-mask]'), b => { if (b !== n) b.disabled = true; });
+      });
+      on('#s-enter', () => { closeSheet(true); G.enterStratum(); });
+    } catch (err) { fallbackSheet('threshold', err, () => { closeSheet(true); G.enterStratum(); }); }
   };
+
+  // if a required sheet fails to build, show the error and one button that keeps the game moving
+  function fallbackSheet(where, err, next) {
+    UI.reportError(err, where);
+    UI.closeSheet(true);
+    openSheet('<div class="kicker">Ashwright</div><h2>Something broke</h2>' +
+      '<p class="lead">' + esc(String((err && err.message) || err)) + '</p>' +
+      '<div class="btnrow sticky"><button class="btn primary" id="s-fb">Continue</button></div>');
+    on('#s-fb', () => { closeSheet(true); if (next) next(); });
+  }
 
   // ---------------------------------------------------------------- ashwalk: exit
   UI.onAshExit = function (res) {
     setChrome();
-    const run = G.run, m = G.meta;
-    run.hp = run.maxhp; G.player.hp = run.maxhp;
-    const state = { swift: false, unbroken: false, altars: [], whet: 0 };
-    drawAshExit(res, state);
+    try {
+      const run = G.run;
+      run.hp = run.maxhp; G.player.hp = run.maxhp;
+      const state = { swift: false, unbroken: false, altars: [], whet: 0 };
+      drawAshExit(res, state);
+    } catch (err) { fallbackSheet('ashwalk', err, () => G.returnToForge()); }
   };
 
+  function redrawExit(res, state) {
+    try { drawAshExit(res, state); }
+    catch (err) { fallbackSheet('ashwalk', err, () => G.returnToForge()); }
+  }
   function drawAshExit(res, state) {
     const m = G.meta, run = G.run;
     const swiftIco = '';
@@ -381,37 +427,42 @@
 
     if (document.getElementById('v-swift')) on('#v-swift', () => {
       state.swift = true; G.addCinders(D.VAULT_CINDERS); G.meta.stats.vaultsSwift++; AW.sfx('vault'); UI.toast('Swift vault: +' + D.VAULT_CINDERS + ' cinders');
-      state.altars.push(G.gearOffer()); drawAshExit(res, state);
+      state.altars.push(G.gearOffer()); redrawExit(res, state);
     });
     if (document.getElementById('v-unbroken')) on('#v-unbroken', () => {
       state.unbroken = true; G.addCinders(D.VAULT_CINDERS); G.meta.stats.vaultsUnbroken++; AW.sfx('vault'); UI.toast('Unbroken vault: +' + D.VAULT_CINDERS + ' cinders');
-      state.altars.push(G.gearOffer()); drawAshExit(res, state);
+      state.altars.push(G.gearOffer()); redrawExit(res, state);
     });
     onAll('[data-gear]', (e, n) => {
       const parts = n.getAttribute('data-gear').split('-'), k = parseInt(parts[0], 10), i = parseInt(parts[1], 10);
       const it = state.altars[k] && state.altars[k][i];
       if (!it) return;
-      G.applyGear(it); state.altars.splice(k, 1); drawAshExit(res, state);
+      G.applyGear(it); state.altars.splice(k, 1); redrawExit(res, state);
     });
     const wh = document.getElementById('v-whet');
-    if (wh) on('#v-whet', () => { if (G.whetstone()) { closeSheet(); G.paused = true; drawAshExit(res, state); } });
+    if (wh) on('#v-whet', () => { if (G.whetstone()) { closeSheet(); G.paused = true; redrawExit(res, state); } });
     on('#s-return', () => { closeSheet(true); G.returnToForge(); });
   }
 
   // ---------------------------------------------------------------- chest
   UI.onChest = function (offer, cb) {
-    let h = '<div class="kicker">A cache</div><h2>Take one</h2><div class="choices">';
-    offer.forEach((it, i) => {
-      h += '<button class="choice" data-gear="' + i + '"><span class="ck">' + (it.kind === 'weapon' ? 'Weapon' : it.kind === 'skill' ? 'Skill' : 'Draught') + '</span><span class="cn">' + esc(it.name) + '</span><span class="cd">' + esc(it.desc) + '</span></button>';
-    });
-    h += '</div>';
-    openSheet(h);
-    onAll('[data-gear]', (e, n) => { const it = offer[parseInt(n.getAttribute('data-gear'), 10)]; closeSheet(); cb(it); });
+    try {
+      let h = '<div class="kicker">A cache</div><h2>Take one</h2><div class="choices">';
+      offer.forEach((it, i) => {
+        h += '<button class="choice" data-gear="' + i + '"><span class="ck">' + (it.kind === 'weapon' ? 'Weapon' : it.kind === 'skill' ? 'Skill' : 'Draught') + '</span><span class="cn">' + esc(it.name) + '</span><span class="cd">' + esc(it.desc) + '</span></button>';
+      });
+      h += '</div>';
+      openSheet(h);
+      onAll('[data-gear]', (e, n) => { const it = offer[parseInt(n.getAttribute('data-gear'), 10)]; closeSheet(); cb(it); });
+    } catch (err) { UI.reportError(err, 'chest'); closeSheet(); cb(offer && offer[0]); }
   };
 
   // ---------------------------------------------------------------- recap
   UI.onRecap = function (info) {
     setChrome();
+    try { drawRecap(info); } catch (err) { fallbackSheet('recap', err, () => G.returnToForge()); }
+  };
+  function drawRecap(info) {
     const killerDef = info.killer ? D.enemies[info.killer] : null;
     const atk = killerDef && info.attack ? killerDef.attacks[info.attack] : null;
     let h = '<div class="kicker">You died</div><h2>The Ember Goes Home</h2>';
@@ -443,7 +494,7 @@
   function openMenu() {
     if (sheetLocked()) return;
     G.paused = true; abandonArmed = false; wipeArmed = false;
-    drawMenu();
+    try { drawMenu(); } catch (err) { G.paused = false; UI.reportError(err, 'menu'); }
   }
   function drawMenu() {
     const inRun = !!G.run && !G.run.quench;
@@ -600,6 +651,8 @@
     document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
     window.addEventListener('resize', () => { AW.Game.resize(); });
+    window.addEventListener('error', e => UI.reportError(e.error || e.message, 'window'));
+    window.addEventListener('unhandledrejection', e => UI.reportError(e.reason, 'promise'));
     window.addEventListener('orientationchange', () => setTimeout(() => AW.Game.resize(), 160));
     window.addEventListener('pageshow', () => setTimeout(() => AW.Game.resize(), 80));
     if (window.visualViewport) window.visualViewport.addEventListener('resize', () => AW.Game.resize());

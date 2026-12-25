@@ -39,13 +39,19 @@ window.AW = window.AW || {};
   AW.loadMeta = function () {
     try {
       const raw = localStorage.getItem(KEY);
-      if (!raw) return AW.defaultMeta();
-      const m = JSON.parse(raw), d = AW.defaultMeta();
-      const out = Object.assign(d, m);
-      out.blueprints = Object.assign(d.blueprints, m.blueprints || {});
+      const d = AW.defaultMeta();
+      if (!raw) return d;
+      const m = JSON.parse(raw) || {};
+      const out = Object.assign({}, d, m);
+      // merge (not replace) the per-id maps so a save made by an older build picks up every blueprint
+      // a newer build added — otherwise the Anvil / Lift / Threshold throw on the missing ids
+      const bp = Object.assign({}, d.blueprints);
+      const saved = m.blueprints || {};
+      for (const id in saved) bp[id] = Object.assign({ found: false, smelted: false }, saved[id] || {});
+      out.blueprints = bp;
+      out.stats = Object.assign({}, d.stats, m.stats || {});
       out.ledger = m.ledger || {};
-      out.stats = Object.assign(d.stats, m.stats || {});
-      out.flags = m.flags || {};
+      out.flags = Object.assign({}, m.flags || {});
       return out;
     } catch (e) { return AW.defaultMeta(); }
   };
