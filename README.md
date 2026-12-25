@@ -33,17 +33,17 @@ Forge (walk around: Lift, Anvil, Ledger, Quench, Ember-Sight; wall rack = what y
 
 ### The Forge's five stations
 
-Each station has its own hanging sign (the second line swaps to live state when you stand at it) and its own sheet, with its own voice, accent colour and layout:
+Each station's sheet is drawn as its own artifact rather than a menu — DOM + CSS (steel, planks, parchment, glass, fire) plus small canvases painted by `paintThumbs()` in `ui.js` using `G.drawGear`, `G.drawRackStrip` and `G.portrait` from `game.js` (the enemy portraits reuse the real in-game `drawEnemyShape`, so the journal and tank show the actual creatures).
 
-| Station | Sign when you stand there | What the sheet carries |
+| Station | On screen | What you do there |
 |---|---|---|
-| The Lift | runs and best time | the descent as a strip (Threshold, rooms 1-6, the far Ashwalk), run totals, and the weapon + skill you carry down, with their real numbers read from `data.js` |
-| The Anvil | papers waiting on the bench | the rack as pegs (one per blueprint, lit when smelted, coloured by kind), each delivered paper with its cost (and how many cinders short you are), and what is already hung by kind |
-| The Ledger | pages written | totals (kills, blows witnessed, times put out), then each seen enemy's lore, tells and wind-up times; enemies not yet met are unwritten pages |
-| The Quench | things you can drill | each killed enemy with kills / deaths / drill count and the wind-up timings the Ledger has written for it; the Ironbound is too heavy for the tank |
-| The Ember-Sight | blueprints still owed | two owed blueprints with cost and carrier; "Look again" turns the brazier, the rest come round |
+| The Lift | a steel cage panel: hazard strip, brass plate, odometer counters (runs, best time, cinders, heat), eight floor lamps (Threshold, rooms 1-6, Ashwalk; 2-5 are the four that shuffle), weapon/skill cards with gear icons and real numbers from `data.js`, and a glowing **Pull the lever** button | pick the weapon + skill you carry down (from what you have smelted) and pull the lever to descend |
+| The Anvil | a plank workbench: the rack rail with every gear icon hanging on pegs (yours lit), cinders counter, delivered blueprints as cream papers with a seal icon, cost and a red ink stamp **Lay on the anvil** (or "N more cinders needed"), and what is already hung by kind | stamp a paper → it lies on the anvil in the Forge → STRIKE ×3 to smelt |
+| The Ledger | an open journal: left page = totals and a 2×2 grid of enemy tiles with ink-wash portraits and kill counts (un-met enemies are dashed "not yet written" tiles); right page = the selected entry: big portrait, lore, and every witnessed blow with its tell and wind-up time | tap a tile to turn to that entry |
+| The Quench | a glass tank: teal water, waterline, rising bubbles, the selected creature submerged in it, a readout of its kills / deaths / drills and the tells the Ledger has written, and a red valve handwheel **Release it**; specimen tags underneath switch the tank (the Ironbound is marked too heavy) | pick a specimen, turn the valve to drill it |
+| The Ember-Sight | a standing brazier with animated flames and drifting embers beside two smokey vision cards (gear seal, blueprint name, effect, carrier and cost) | **Turn the brazier** re-rolls the two visions |
 
-The forge wall rack plate reads `WHAT YOU KEEP n/27` (a live count), the coal heap plate reads `CINDERS n`, and the bottom hint names the station you are standing at.
+In the Forge room itself: the hanging signs show live state when you stand at a station (papers on the bench / pages written / things to drill / still owed / runs and best time), the wall rack plate reads `WHAT YOU KEEP n/27`, the coal heap plate reads `CINDERS n`, and the bottom hint names the station you are standing at.
 
 ### Enemies and the shared tell vocabulary
 

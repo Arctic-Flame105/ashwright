@@ -142,6 +142,7 @@
     inner.className = 'sheet-inner' + (st ? ' st st-' + st : '');
     el.sheet.classList.remove('hide');
     sheetOpen = true;
+    if (st) { try { paintThumbs(); } catch (err) { UI.reportError(err, 'thumbs'); } }
     el.sheetBody.scrollTop = 0;
     inner.scrollTop = 0;
   }
@@ -201,6 +202,24 @@
   };
 
   // ---- station sheet helpers -------------------------------------------------
+  // the five Forge stations are drawn as their own artifacts (a lift panel, a workbench, a journal,
+  // a cold tank, a brazier), not as a titled list. Thumbnails are canvases painted after the HTML lands.
+  function paintThumbs() {
+    const root = el.sheetBody;
+    Array.prototype.forEach.call(root.querySelectorAll('canvas[data-gear]'), cv => {
+      const ctx = cv.getContext('2d');
+      G.drawGear(ctx, cv.getAttribute('data-gear'), cv.width / 2, cv.height / 2, +(cv.getAttribute('data-gs')) || 1.5, cv.getAttribute('data-owned') !== '0');
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('canvas[data-enemy]'), cv => {
+      G.portrait(cv.getAttribute('data-enemy'), cv, {
+        state: cv.getAttribute('data-state') || 'chase',
+        tint: cv.getAttribute('data-tint') || null,
+        glowA: cv.getAttribute('data-glowa') ? +cv.getAttribute('data-glowa') : 0.32
+      });
+    });
+    const rack = root.querySelector('canvas[data-rack]');
+    if (rack) G.drawRackStrip(rack);
+  }
   // one-line numbers under a gear card, read straight from data.js so they can never drift
   function gearStats(kind, ref) {
     const d = kind === 'weapon' ? D.weapons[ref] : D.skills[ref];
@@ -245,7 +264,7 @@
     return { found: found, smelted: smelted, owed: owed, delivering: delivering, total: Object.keys(D.blueprints).length };
   }
 
-  // ---------------------------------------------------------------- The Lift
+  // ---------------------------------------------------------------- The Lift: a cage control panel
   function sheetLift() {
     const m = G.meta;
     const unlocked = G.unlockedGear();
@@ -253,83 +272,85 @@
     const ss = unlocked.filter(g => g.kind === 'skill');
     const curW = G.startWeapon && D.weapons[G.startWeapon] ? G.startWeapon : 'cleaver';
     const curS = G.startSkill && D.skills[G.startSkill] ? G.startSkill : 'bellows';
-    const st = D.stations.lift;
-    let h = '<div class="kicker">The way down</div><h2>The Lift</h2>' +
-      '<p class="lead">' + esc(st.lead) + '</p>' +
-      shaftHtml() +
-      '<p class="foot tight">Three fights and the Ironbound share rooms 2&ndash;5, shuffled each descent.</p>' +
-      '<div class="sum"><span>Runs <b>' + m.runs + '</b></span><span>Best time <b>' + (m.bestTime == null ? '&mdash;' : U.fmtTime(m.bestTime)) + '</b></span><span>Cinders banked <b>' + m.cinders + '</b></span><span>Heat <b>' + m.heat + '</b></span></div>';
-
-    // what you carry down: pickers once the rack has a choice, one quiet row while it does not
-    const pick = (kind, list, cur, attr, label) => {
-      let out = '<p class="sect">' + label + '</p><div class="choices">';
-      list.forEach((g, i) => {
-        out += '<button class="choice ' + (g.ref === cur ? 'sel' : '') + '" ' + attr + '="' + g.ref + '"><span class="ck">' + (kind === 'weapon' ? 'Weapon ' : 'Skill ') + (i + 1) + '</span><span class="cn">' + esc(g.name) + '</span><span class="cd">' + esc(g.desc) + '</span><span class="cs">' + esc(gearStats(kind, g.ref)) + '</span></button>';
-      });
-      return out + '</div>';
-    };
-    const only = (kind, ref) => {
+    const pad2 = n => (n < 10 ? '0' + n : '' + n);
+    // the floor lamps: the Threshold, rooms 1-6 (2-5 are the four that shuffle), the far Ashwalk
+    const lamps = [
+      { cls: 'on', b: '\u25c6', em: 'Mask' }, { cls: 'in', b: '1', em: 'In' },
+      { cls: 'mid', b: '2', em: 'Fight' }, { cls: 'mid', b: '3', em: 'Fight' }, { cls: 'mid', b: '4', em: 'Fight' }, { cls: 'mid', b: '5', em: 'Fight' },
+      { cls: 'in', b: '6', em: 'Out' }, { cls: 'on', b: '\u25c6', em: 'Bank' }
+    ];
+    const lampHtml = lamps.map(l => '<div class="lamp ' + l.cls + '"><i class="bulb"></i><b>' + l.b + '</b><em>' + l.em + '</em></div>').join('');
+    const hook = (kind, g, i, attr) => '<button class="hook' + (g.ref === (kind === 'weapon' ? curW : curS) ? ' sel' : '') + '" ' + attr + '="' + g.ref + '">' +
+      '<canvas class="hk-ic" data-gear="' + kind + '" data-gs="2.8" width="68" height="68"></canvas>' +
+      '<span class="hk-t"><span class="hk-k">' + (kind === 'weapon' ? 'Weapon ' : 'Skill ') + (i + 1) + '</span><span class="hk-n">' + esc(g.name) + '</span><span class="hk-d">' + esc(g.desc) + '</span><span class="hk-s">' + esc(gearStats(kind, g.ref)) + '</span></span></button>';
+    const sole = (kind, ref) => {
       const d = kind === 'weapon' ? D.weapons[ref] : D.skills[ref];
-      return '<div class="choice static sel"><span class="ck">' + (kind === 'weapon' ? 'Weapon' : 'Skill') + '</span><span class="cn">' + esc(d.name) + '</span><span class="cd">' + esc(d.desc) + '</span><span class="cs">' + esc(gearStats(kind, ref)) + '</span></div>';
+      return '<div class="hook static sel"><canvas class="hk-ic" data-gear="' + kind + '" data-gs="2.8" width="68" height="68"></canvas>' +
+        '<span class="hk-t"><span class="hk-k">' + (kind === 'weapon' ? 'Weapon' : 'Skill') + ' \u00b7 the only one on the rack</span><span class="hk-n">' + esc(d.name) + '</span><span class="hk-d">' + esc(d.desc) + '</span><span class="hk-s">' + esc(gearStats(kind, ref)) + '</span></span></div>';
     };
-    if (ws.length > 1 || ss.length > 1) {
-      h += ws.length > 1 ? pick('weapon', ws, curW, 'data-startw', 'Weapon in hand')
-        : '<p class="sect">Weapon in hand &middot; the only blade on the rack</p><div class="choices single">' + only('weapon', curW) + '</div>';
-      h += ss.length > 1 ? pick('skill', ss, curS, 'data-starts', 'Skill in hand')
-        : '<p class="sect">Skill in hand &middot; the only one on the rack</p><div class="choices single">' + only('skill', curS) + '</div>';
-    } else {
-      h += '<p class="sect">What you carry down &middot; nothing else on the rack yet</p><div class="choices two">' + only('weapon', curW) + only('skill', curS) + '</div>';
-    }
-    h += '<p class="foot">One mask on a Threshold plinth; only what reaches the far Ashwalk banks.</p>' +
-      '<div class="btnrow sticky"><button class="btn primary" id="s-descend">Descend</button><button class="btn ghost" id="s-back">Back</button></div>';
+    let h = '<div class="stage lift">' +
+      '<div class="lift-strip"></div>' +
+      '<div class="lift-top">' +
+        '<div class="lift-plate"><b>The Lift</b><em>Slagfields descent</em></div>' +
+        '<div class="lift-meters">' +
+          '<div class="odo"><span>Runs</span><b>' + pad2(m.runs) + '</b></div>' +
+          '<div class="odo"><span>Best</span><b>' + (m.bestTime == null ? '--:--' : U.fmtTime(m.bestTime)) + '</b></div>' +
+          '<div class="odo"><span>Cinders</span><b>' + pad2(m.cinders) + '</b></div>' +
+          '<div class="odo"><span>Heat</span><b>' + m.heat + '</b></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="lift-shaft">' + lampHtml + '</div>' +
+      '<div class="lift-etch">Rooms 2&ndash;5 hide three fights and the Ironbound. The Threshold hands up one mask; only what reaches the Ashwalk banks.</div>' +
+      '<div class="hooks">' +
+        '<div class="hrow"><span class="hlbl">Weapon in hand</span><div class="hscroll">' + (ws.length > 1 ? ws.map((g, i) => hook('weapon', g, i, 'data-startw')).join('') : sole('weapon', curW)) + '</div></div>' +
+        '<div class="hrow"><span class="hlbl">Skill in hand</span><div class="hscroll">' + (ss.length > 1 ? ss.map((g, i) => hook('skill', g, i, 'data-starts')).join('') : sole('skill', curS)) + '</div></div>' +
+      '</div>' +
+      '<div class="lift-bar"><button class="lever" id="s-descend"><i class="lv-arm"></i><span>Pull the lever &middot; Descend</span></button><button class="btn ghost" id="s-back">Step back</button></div>' +
+      '</div>';
     openSheet(h, 'lift');
     onAll('[data-startw]', (e, n) => { G.startWeapon = n.getAttribute('data-startw'); G.meta.flags.startWeapon = G.startWeapon; G.saveSoon(); AW.sfx('ui'); sheetLift(); });
     onAll('[data-starts]', (e, n) => { G.startSkill = n.getAttribute('data-starts'); G.meta.flags.startSkill = G.startSkill; G.saveSoon(); AW.sfx('ui'); sheetLift(); });
     on('#s-descend', () => { closeSheet(true); G.descend(); });
     on('#s-back', () => closeSheet());
   }
-  // the descent as a strip: Threshold -> rooms 1-6 (numbered as the HUD numbers them) -> the far Ashwalk
-  function shaftHtml() {
-    const q = n => '<div class="sh-seg mid"><b>' + n + '</b>fight</div>';
-    return '<div class="shaft">' +
-      '<div class="sh-seg in end"><b>Threshold</b>mask</div>' +
-      '<div class="sh-seg in"><b>1</b>In</div>' +
-      q(2) + q(3) + q(4) + q(5) +
-      '<div class="sh-seg out"><b>6</b>Out</div>' +
-      '<div class="sh-seg out end"><b>Ashwalk</b>bank</div></div>';
-  }
 
-  // ---------------------------------------------------------------- The Anvil
+  // ---------------------------------------------------------------- The Anvil: the workbench
   function sheetAnvil() {
     const m = G.meta;
     const ids = Object.keys(D.blueprints);
     const delivered = ids.filter(id => m.blueprints[id].found && !m.blueprints[id].smelted);
     const smelted = ids.filter(id => m.blueprints[id].smelted);
     const c = bpCounts();
-    const st = D.stations.anvil;
-    let h = '<div class="kicker">What you carried out</div><h2>The Anvil</h2>' +
-      '<p class="lead">' + esc(delivered.length ? st.lead : 'The bench is clear. Lay what you carry out of the deep on this anvil and hammer it onto the rack.') + '</p>';
-    // the rack, one peg per blueprint, coloured by kind
-    let pegs = '';
-    for (const id of ids) { const b = D.blueprints[id]; pegs += '<i class="rb ' + b.kind + (m.blueprints[id].smelted ? ' on' : '') + '"></i>'; }
-    h += '<div class="racklbl">Hung on the rack <b>' + c.smelted + '</b> / ' + c.total + '</div><div class="rack">' + pegs + '</div>';
+    let h = '<div class="stage anvil">' +
+      '<div class="bench-rack"><canvas data-rack width="1440" height="80"></canvas></div>' +
+      '<div class="bench-head"><div class="bench-sign"><b>The Anvil</b><em>what you carried out</em></div>' +
+        '<div class="bench-meta"><span class="rack-count">Hung on the rack <b>' + c.smelted + '</b> / ' + c.total + '</span>' +
+        '<div class="heap">Cinders <b>' + m.cinders + '</b></div></div></div>' +
+      '<div class="bench">';
     if (delivered.length) {
-      h += '<p class="sect">' + (delivered.length === 1 ? 'One paper on the bench' : delivered.length + ' papers on the bench') + '</p>';
-      for (const id of delivered) {
+      h += '<div class="papers">';
+      delivered.forEach((id, i) => {
         const b = D.blueprints[id], can = m.cinders >= b.cost, short = b.cost - m.cinders;
-        h += '<div class="row"><div><div class="rt"><span class="tag">' + G.bpKindLabel(id) + '</span>' + esc(G.bpName(id)) + '</div><div class="rs">' + esc(G.bpDesc(id)) + '</div>' +
-          (can ? '' : '<div class="rs short">' + short + ' more cinder' + (short > 1 ? 's' : '') + ' for this one.</div>') +
-          '</div><button class="btn sm ' + (can ? 'primary' : '') + '" data-lay="' + id + '" ' + (can ? '' : 'disabled') + '>Lay on the anvil &middot; ' + b.cost + '</button></div>';
-      }
+        h += '<div class="paper' + (i % 2 ? ' alt' : '') + '">' +
+          '<canvas class="p-seal" data-gear="' + b.kind + '" data-gs="3" width="80" height="80"></canvas>' +
+          '<div class="p-txt"><span class="p-kind">' + G.bpKindLabel(id) + ' blueprint</span><span class="p-name">' + esc(G.bpName(id)) + '</span><span class="p-desc">' + esc(G.bpDesc(id)) + '</span></div>' +
+          (can ? '<button class="stamp" data-lay="' + id + '">Lay on the anvil &middot; ' + b.cost + '</button>'
+               : '<span class="stamp short">' + short + ' more cinder' + (short > 1 ? 's' : '') + ' needed</span>') +
+          '</div>';
+      });
+      h += '</div>';
+    } else {
+      h += '<div class="bench-empty"><span>The bench is clear.</span><em>Blueprints drop in the deep &mdash; carry one out to an Ashwalk to the far side and it will be lying here when you get home.</em></div>';
     }
+    h += '</div>';
     if (smelted.length) {
       const g = { weapon: [], skill: [], mask: [] };
       smelted.forEach(id => g[D.blueprints[id].kind].push(G.bpName(id)));
-      h += '<div class="have">' + [['Weapons', g.weapon], ['Skills', g.skill], ['Masks', g.mask]].filter(p => p[1].length)
+      h += '<div class="hung">' + [['Weapons', g.weapon], ['Skills', g.skill], ['Masks', g.mask]].filter(p => p[1].length)
         .map(p => '<div><b>' + p[0] + '</b> ' + esc(p[1].join(' \u00b7 ')) + '</div>').join('') + '</div>';
     }
-    h += '<p class="foot">Cinders in the heap: <b style="color:#ffe6c4">' + m.cinders + '</b>' + (c.owed ? ' &nbsp;\u00b7&nbsp; Still out in the Slagfields: ' + c.owed + ' blueprint' + (c.owed > 1 ? 's' : '') + '.' : '') + '</p>' +
-      '<div class="btnrow"><button class="btn ghost" id="s-back">Back</button></div>';
+    h += '<div class="bench-foot"><span>' + (c.owed ? c.owed + ' blueprint' + (c.owed > 1 ? 's' : '') + ' still out in the Slagfields.' : 'Every blueprint is smelted and hung.') + '</span>' +
+      '<button class="btn ghost" id="s-back">Step back from the bench</button></div></div>';
     openSheet(h, 'anvil');
     onAll('[data-lay]', (e, n) => {
       const id = n.getAttribute('data-lay');
@@ -338,86 +359,126 @@
     on('#s-back', () => closeSheet());
   }
 
-  // ---------------------------------------------------------------- The Ledger
-  function sheetLedger() {
+  // ---------------------------------------------------------------- The Ledger: an open journal
+  let ledgerSel = null;
+  function sheetLedger(sel) {
     const m = G.meta;
-    const st = D.stations.ledger;
-    let h = '<div class="kicker">What the fire remembers</div><h2>The Ledger</h2>' +
-      '<p class="lead">' + esc(st.lead) + '</p>';
-    let seenN = 0, blindN = 0, blows = 0, blowsSeen = 0;
     const types = Object.keys(D.enemies);
+    const seen = types.filter(t => m.ledger[t] && m.ledger[t].seen);
+    if (sel && m.ledger[sel] && m.ledger[sel].seen) ledgerSel = sel;
+    if (!ledgerSel || !m.ledger[ledgerSel] || !m.ledger[ledgerSel].seen) ledgerSel = seen[0] || null;
+    let blows = 0, blowsSeen = 0, kills = 0;
+    types.forEach(t => {
+      const def = D.enemies[t], L = m.ledger[t];
+      blows += Object.keys(def.attacks).length;
+      if (L && L.seen) { kills += L.killed || 0; for (const a in def.attacks) if (L.attacks && L.attacks[a]) blowsSeen++; }
+    });
+    let tiles = '';
     for (const t of types) {
       const def = D.enemies[t], L = m.ledger[t];
-      const aIds = Object.keys(def.attacks);
-      blows += aIds.length;
-      if (L && L.seen) { seenN++; for (const aid of aIds) if (L.attacks && L.attacks[aid]) blowsSeen++; }
-      else blindN++;
+      if (L && L.seen) {
+        tiles += '<button class="etile' + (t === ledgerSel ? ' sel' : '') + '" data-entry="' + t + '">' +
+          '<canvas data-enemy="' + t + '" data-glowa="0.3" width="300" height="208"></canvas>' +
+          '<span class="et-n">' + esc(def.name) + '</span><span class="et-k">killed ' + (L.killed || 0) + '</span></button>';
+      } else {
+        tiles += '<div class="etile unknown"><span class="et-q">?</span><span class="et-n">not yet written</span></div>';
+      }
     }
-    h += '<div class="sum"><span>Written <b>' + seenN + ' / ' + types.length + '</b></span><span>Kills <b>' + (m.stats.kills || 0) + '</b></span><span>Blows witnessed <b>' + blowsSeen + ' / ' + blows + '</b></span><span>Times put out <b>' + (m.deaths || 0) + '</b></span></div>';
-    for (const t of types) {
-      const def = D.enemies[t], L = m.ledger[t];
-      if (!L || !L.seen) continue;
-      h += '<div class="ledger-card"><div class="lc-h"><span class="lc-n">' + esc(def.name) + (def.elite ? ' <i class="lc-e">elite</i>' : '') + '</span>' +
-        '<span class="lc-s">killed ' + (L.killed || 0) + '</span></div>' +
-        '<div class="lc-txt">' + esc(def.lore) + '</div>';
+    let page;
+    if (ledgerSel) {
+      const def = D.enemies[ledgerSel], L = m.ledger[ledgerSel];
+      let hits = '';
       for (const aid in def.attacks) {
         const a = def.attacks[aid];
-        if (L.attacks && L.attacks[aid]) h += '<div class="lc-hit"><i>' + esc(a.name) + '</i><span>' + esc(TELLS[a.tell] || '') + '</span><span class="lc-w">' + windup(a) + '</span></div>';
-        else h += '<div class="lc-hit unknown"><i>? ? ?</i><span>not yet seen</span></div>';
+        if (L.attacks && L.attacks[aid]) hits += '<div class="ink-hit"><i>' + esc(a.name) + '</i><span>' + esc(TELLS[a.tell] || '') + '</span><b>' + windup(a) + '</b></div>';
+        else hits += '<div class="ink-hit unk"><i>? ? ?</i><span>not yet seen</span></div>';
       }
-      if (L.deaths) h += '<div class="lc-deaths">Put you out ' + L.deaths + ' time' + (L.deaths > 1 ? 's' : '') + '.</div>';
-      h += '</div>';
+      page = '<canvas class="page-pic" data-enemy="' + ledgerSel + '" data-glowa="0.34" width="480" height="300"></canvas>' +
+        '<div class="ink-name">' + esc(def.name) + (def.elite ? ' <em>elite</em>' : '') + '</div>' +
+        '<div class="ink-meta">killed ' + (L.killed || 0) + ' &middot; put you out ' + (L.deaths || 0) + ' time' + ((L.deaths || 0) === 1 ? '' : 's') + ' &middot; drilled ' + (L.drills || 0) + '\u00d7</div>' +
+        '<div class="ink-lore">' + esc(def.lore) + '</div>' + hits;
+    } else {
+      page = '<div class="ink-blank"><b>The pages are blank.</b><span>' + types.length + ' creatures down there have not shown a first blow. What a thing does is written here the first time you watch it wind up.</span></div>';
     }
-    if (!seenN) h += '<p>The pages are blank &mdash; ' + types.length + ' creatures not yet written. Go down.</p>';
-    else if (blindN) h += '<div class="ledger-card blank"><div class="lc-n">' + (blindN > 1 ? blindN + ' pages not yet written' : 'A page not yet written') + '</div>' +
-      '<div class="lc-txt">' + (blindN > 1 ? blindN + ' of the things down there have' : 'One of the things down there has') + ' not shown a first blow. What it does is written the first time you see it wind up.</div></div>';
-    h += '<div class="btnrow"><button class="btn ghost" id="s-back">Back</button></div>';
+    const h = '<div class="stage ledger"><div class="book">' +
+      '<div class="page left"><div class="ink-title">The Ledger</div><div class="ink-sub">What the fire remembers</div>' +
+      '<div class="ink-stats"><span>Written <b>' + seen.length + '/' + types.length + '</b></span><span>Kills <b>' + kills + '</b></span><span>Blows <b>' + blowsSeen + '/' + blows + '</b></span><span>Put out <b>' + (m.deaths || 0) + '</b></span></div>' +
+      '<div class="tile-grid">' + tiles + '</div></div>' +
+      '<div class="spine"></div>' +
+      '<div class="page right">' + page + '</div></div>' +
+      '<div class="book-foot"><button class="btn ghost" id="s-back">Close the book</button></div></div>';
     openSheet(h, 'ledger');
+    onAll('[data-entry]', (e, n) => { AW.sfx('ui'); sheetLedger(n.getAttribute('data-entry')); });
     on('#s-back', () => closeSheet());
   }
 
-  // ---------------------------------------------------------------- The Quench
-  function sheetQuench() {
+  // ---------------------------------------------------------------- The Quench: a cold tank
+  let quenchSel = null;
+  function sheetQuench(sel) {
     const m = G.meta;
-    const st = D.stations.quench;
-    const rows = Object.keys(D.enemies).filter(t => m.ledger[t] && m.ledger[t].killed > 0);
-    let h = '<div class="kicker">A cold tank</div><h2>The Quench</h2>' +
-      '<p class="lead">' + esc(st.lead) + '</p>';
-    if (!rows.length) h += '<p>The tank is cold. Nothing has died to you yet &mdash; go down, kill something, and it will be waiting in the water when you come back.</p>';
-    for (const t of rows) {
-      const def = D.enemies[t], L = m.ledger[t];
+    const killed = Object.keys(D.enemies).filter(t => m.ledger[t] && m.ledger[t].killed > 0);
+    const drillable = killed.filter(t => !D.enemies[t].elite);
+    if (sel && drillable.indexOf(sel) >= 0) quenchSel = sel;
+    if (quenchSel && drillable.indexOf(quenchSel) < 0) quenchSel = null;
+    if (!quenchSel) quenchSel = drillable[0] || null;
+    let h = '<div class="stage quench"><div class="q-head"><b>The Quench</b><em>a cold tank &middot; nothing at stake</em></div>';
+    if (quenchSel) {
+      const def = D.enemies[quenchSel], L = m.ledger[quenchSel];
       const threat = threatLine(def, L);
-      let s = 'killed ' + (L.killed || 0) + ' \u00b7 put you out ' + (L.deaths || 0) + ' time' + ((L.deaths || 0) === 1 ? '' : 's');
-      if (L.drills) s += ' \u00b7 drilled ' + L.drills + '\u00d7';
-      h += '<div class="row ' + (def.elite ? 'locked' : '') + '"><div><div class="rt">' + esc(def.name) + (def.elite ? ' <i class="lc-e">elite</i>' : '') + '</div><div class="rs">' + s + '</div>' +
-        (def.elite ? '<div class="rs">Too heavy to hold in the tank. It has to be learned on the way down.</div>'
-          : '<div class="rs quench-t">' + (threat ? esc(threat) : 'No blow written in the Ledger yet &mdash; go one round and watch the wind-up.') + '</div>') +
-        '</div><button class="btn sm ' + (def.elite ? '' : 'primary') + '" data-drill="' + t + '" ' + (def.elite ? 'disabled' : '') + '>Drill</button></div>';
+      h += '<div class="q-body"><div class="q-tank">' +
+          '<div class="q-water"></div>' +
+          '<div class="q-line-w"></div>' +
+          '<canvas class="q-spec" data-enemy="' + quenchSel + '" data-tint="rgba(64,150,160,.16)" data-glowa="0.34" width="520" height="380"></canvas>' +
+          '<i class="q-bub b1"></i><i class="q-bub b2"></i><i class="q-bub b3"></i><i class="q-bub b4"></i>' +
+          '<div class="q-glass"></div><div class="q-label">' + esc(def.name) + '</div></div>' +
+        '<div class="q-panel">' +
+          '<div class="q-line">killed ' + (L.killed || 0) + ' &middot; put you out ' + (L.deaths || 0) + ' time' + ((L.deaths || 0) === 1 ? '' : 's') + ' &middot; drilled ' + (L.drills || 0) + '\u00d7</div>' +
+          '<div class="q-tells">' + (threat ? esc(threat) : 'No blow written in the Ledger yet &mdash; go one round and watch the wind-up.') + '</div>' +
+          '<button class="valve" data-drill="' + quenchSel + '"><i class="wheel"></i><span>Release it</span></button>' +
+          '<p class="q-note">Nothing is lost in here. It cannot bank you anything, and it cannot take anything.</p>' +
+        '</div></div>';
+    } else {
+      h += '<div class="q-empty"><div class="q-tank cold"></div><p>The tank is cold. Nothing has died to you yet &mdash; go down, kill something, and it will be waiting in the water when you come back.</p></div>';
     }
-    h += '<div class="btnrow"><button class="btn ghost" id="s-back">Back</button></div>';
+    if (killed.length) {
+      h += '<div class="q-tags">';
+      for (const t of killed) {
+        const def = D.enemies[t];
+        h += def.elite ? '<span class="q-tag locked">' + esc(def.name) + '<em>too heavy</em></span>'
+          : '<button class="q-tag' + (t === quenchSel ? ' sel' : '') + '" data-spec="' + t + '">' + esc(def.name) + '</button>';
+      }
+      h += '</div>';
+    }
+    h += '<div class="q-foot"><button class="btn ghost" id="s-back">Leave the tank</button></div></div>';
     openSheet(h, 'quench');
+    onAll('[data-spec]', (e, n) => { AW.sfx('ui'); sheetQuench(n.getAttribute('data-spec')); });
     onAll('[data-drill]', (e, n) => { const t = n.getAttribute('data-drill'); closeSheet(true); G.startQuench(t); });
     on('#s-back', () => closeSheet());
   }
 
-  // ---------------------------------------------------------------- The Ember-Sight
+  // ---------------------------------------------------------------- The Ember-Sight: the brazier
   function sheetEmbersight() {
     const m = G.meta;
-    const st = D.stations.embersight;
     const owed = Object.keys(D.blueprints).filter(id => !m.blueprints[id].found && !m.blueprints[id].smelted);
-    let h = '<div class="kicker">What is still owed</div><h2>The Ember-Sight</h2>' +
-      '<p class="lead">' + esc(st.lead) + '</p>';
-    if (!owed.length) h += '<p>Nothing is owed. Every blueprint is smelted and every peg on the rack is lit.</p>';
-    else {
+    const total = Object.keys(D.blueprints).length;
+    let h = '<div class="stage ember">' +
+      '<div class="e-head"><b>The Ember-Sight</b><em>' + (owed.length ? owed.length + ' of ' + total + ' still owed' : 'nothing owed') + '</em></div>' +
+      '<div class="e-body"><div class="brazier"><div class="flames"><i></i><i></i><i></i></div><div class="bowl"></div><div class="stem"></div><div class="base"></div></div><div class="visions"><div class="smoke"><i></i><i></i><i></i></div>';
+    if (!owed.length) {
+      h += '<div class="vision"><div class="v-txt"><span class="v-name">Nothing is owed</span><span class="v-desc">Every blueprint is smelted and every peg on the rack is lit. The brazier burns down to coals.</span></div></div>';
+    } else {
       const show = U.shuffle(Math.random, owed).slice(0, 2);
       for (const id of show) {
         const b = D.blueprints[id];
-        h += '<div class="row"><div><div class="rt"><span class="tag">' + G.bpKindLabel(id) + '</span>' + esc(G.bpName(id)) + '<span class="cost">' + b.cost + ' cinders to smelt</span></div>' +
-          '<div class="rs">' + esc(G.bpDesc(id)) + '</div><div class="rs carried">Carried by ' + esc(b.where) + '.</div></div></div>';
+        h += '<div class="vision"><canvas class="v-seal" data-gear="' + b.kind + '" data-gs="3" width="80" height="80"></canvas>' +
+          '<div class="v-txt"><span class="v-kind">' + G.bpKindLabel(id) + ' blueprint</span><span class="v-name">' + esc(G.bpName(id)) + '</span>' +
+          '<span class="v-desc">' + esc(G.bpDesc(id)) + '</span>' +
+          '<span class="v-meta">Carried by ' + esc(b.where) + ' &middot; ' + b.cost + ' cinders to smelt</span></div></div>';
       }
-      h += '<p class="foot">Still owed: ' + owed.length + ' of ' + Object.keys(D.blueprints).length + '. The brazier shows two at a time &mdash; look again and the rest come round.</p>';
     }
-    h += '<div class="btnrow">' + (owed.length > 1 ? '<button class="btn sm" id="s-look">Look again</button>' : '') + '<button class="btn ghost" id="s-back">Back</button></div>';
+    h += '</div></div><div class="e-foot">' +
+      '<span class="e-hint">' + (owed.length > 1 ? 'Two at a time. The rest change when you look away.' : '') + '</span>' +
+      '<span class="e-btns">' + (owed.length > 1 ? '<button class="btn sm" id="s-look">Turn the brazier</button>' : '') + '<button class="btn ghost" id="s-back">Step back</button></span></div></div>';
     openSheet(h, 'embersight');
     on('#s-look', () => { AW.sfx('ui'); sheetEmbersight(); });
     on('#s-back', () => closeSheet());
