@@ -49,8 +49,9 @@
       floor: GROUND,
       grid: (function () { const g = []; for (let r = 0; r < ROWS; r++) { const line = []; for (let c = 0; c < COLS; c++) line.push(r >= 8 ? '#' : '.'); g.push(line); } return g; })(),
       stations: [
-        { id: 'lift', x: 150 }, { id: 'anvil', x: 392 }, { id: 'ledger', x: 634 }, { id: 'quench', x: 876 }, { id: 'embersight', x: 1118 },
-        { id: 'kiln', x: 1200 }   // the forge's own fire; only a station once the Ironbound has been put out
+        { id: 'lift', x: 150 }, { id: 'anvil', x: 392 }, { id: 'ledger', x: 634 }, { id: 'quench', x: 876 },
+        { id: 'kiln', x: 1000 },  // between the Quench and the Ember-Sight: clear of the thumb buttons, only open once the Ironbound has been put out
+        { id: 'embersight', x: 1124 }
       ],
       near: null,
       props: makeProps(1337),

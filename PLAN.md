@@ -6,9 +6,11 @@ A short, ordered map of what is built, what is next, and where everything lives.
 
 A touch-first, landscape-only browser action roguelite: you are an ember wearing a hull of scrap, you go down through rooms assembled fresh every run, and when the hull breaks you drift home to the Forge. Cinders bank only at an Ashwalk (a safe room after the stratum), blueprints must be carried out and smelted at the Anvil, and the Ledger / Quench turn every death into something you can read or practise. Dead Cells is the reference for structure and feel; the fiction, the Forge hub and the teaching suite are ours.
 
-## 2. Where it stands (end of 2026-12-24)
+## 2. Where it stands (end of 2026-12-26)
 
 Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not yet verified on a real iPhone.**
+
+**0.2 is in (2026-12-26):** the pose pass (Step A 2), foreground layer (Step A 3), title screen (Step A 5), HUD mask chips, frame-rate readout in the Menu, **hull-swap**, **Kiln** and **Heat**. Sound is still off by default and untuned by ear.
 
 - [x] Full loop: walkable Forge → Lift → lift ride → Ashwalk "The Threshold" (walkable: heal, mask plinths) → 6-room stratum (start, 3 combat, elite, exit; urns / shrines / spikes / chest) → Ashwalk "The Ashwalk" (walkable: bank, deliver, Swift + Unbroken vaults, Whetstone, right door home) → Forge → Anvil (lay the blueprint, hammer ×3)
 - [x] The world, not menus: forge wall rack of every item you keep, coal heap = cinders, blueprint paper on the anvil + hammer smelt, masks lifted off plinths, vaults/chest/shrine rewards as physical floor pickups taken with STRIKE, lift ride, carried blueprint visible on the hero
@@ -21,6 +23,12 @@ Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not ye
 - [x] Art pass calibrated against real Dead Cells frames; camera centres the player
 - [x] Synthesised SFX, off by default (Menu → Sound)
 - [x] Boot flicker fixed: the post-load re-measures (`[60, 260, 700, 1400]` ms) reassigned `cv.width` even when the size had not changed, clearing the canvas so iOS showed one black frame over the whole scene (DOM UI stayed). `measureCanvas` now skips unchanged sizes and repaints in the same task when the size really changes
+- [x] Pose pass: `drawPlayer` is pose-driven (wind-up coil, forward whip, follow-through, jump/fall tuck, landing squash, hurt flinch, dying collapse) and draws the weapon in hand (`drawHeldWeapon`: cleaver, hook, hatchet, mace, twinfang, flail, pike, emberbow); `drawEnemyShape(ctx, type, state, flash, k, hint)` coils/leans/stretches per state (scrap, spitter, hound, ironbound) plus stagger lean, hit squash and a kneel pose
+- [x] Foreground layer (`drawForeground`: fast-parallax chains, low rubble, pipes, railing stubs over the play field) + play-band floor dressing (`drawGroundBand`: drains with a warm draught, loose rubble)
+- [x] Title screen (`#title` overlay, once per page load, before the intro sheet on a first run); HUD masks are painted mask-chips; `G.fps`/`G.frameMs` in the Menu
+- [x] 0.2 **hull-swap**: an elite in its last 15% (run only) goes to one knee (`state:'broken'`), a plate offers the hull; hold STRIKE within 104 px for 0.45 s (`G.wearHull`) to wear it — `D.hulls.ironbound` (190 hp, +60 on the swap, 0.86 speed, slam + lunging charge combo), drawn as the Ironbound body with the ember burning in its chest; killing it plainly still works
+- [x] 0.2 **Kiln**: a brick oven station between the Quench and the Ember-Sight (x=1000) opens once the Ironbound has been killed; five tiers (30/55/90/140/200 cinders) raise the odds offered gear is tempered (12/24/36/48/60%). Tempered weapon +30% dmg for the run, tempered boon doubled; gold ring, TEMPERED label, toast
+- [x] 0.2 **Heat 0-5**: `meta.heatMax` opened by a Coal (kill the Ironbound at your highest unlocked Heat), `meta.heat` chosen at the Lift (pips). `run.heat`: enemies +18% damage per level, cinders x2 at Heat 2 / x3 at 4, the Threshold mends 12% less per level
 - [ ] Sound reviewed by ear
 - [ ] Real iPhone pass (notch, safe areas, touch feel, frame rate)
 
@@ -38,7 +46,7 @@ Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not ye
 |---|---|---|
 | `index.html` | ~55 | canvas + DOM HUD / sheets / touch controls |
 | `style.css` | ~220 | dark UI theme, HUD, touch buttons, sheet layouts, forced-landscape rotation |
-| `js/core.js` | ~130 | `AW.U` helpers, seeded RNG, save/load, `AW.Snd` + `AW.sfx` (WebAudio, no files), `AW.In` input state |
+| `js/core.js` | ~140 | `AW.U` helpers, seeded RNG, save/load (`defaultMeta` has `heat`, `heatMax`, `kiln`), `AW.Snd` + `AW.sfx` (WebAudio, no files), `AW.In` input state |
 | `js/data.js` | ~420 | **all content and numbers**: weapons, skills, masks, blueprints, enemies + their attacks, 17 room tiles (32×10 ASCII), station text, tuning constants |
 | `js/gen.js` | ~87 | stratum plan → picks a hand-made tile per room purpose → assigns enemy types to anchors; parses `o`/`s`/`^` objects |
 | `js/game.js` | ~2560 | simulation + drawing in one file, in this order: state → forge (stations, smelt-on-the-anvil, rack, coal heap) → run lifecycle (lift ride, walkable Ashwalk) → rooms + objects → masks/gear → quench → death → player → combat → pickups/fires/projectiles → hurting → enemies → room state → main step → loop → camera → drawing (backdrop, wall, mist, tiles, props, forge, lift, world, room objects, ash objects, gear icons/plates, lift, player, enemies, tells) |
@@ -60,16 +68,17 @@ All content edits start in `js/data.js`.
 - **Room tile:** add an ASCII block to `tiles` (32 cols × 10 rows; rows 8–9 are solid ground). `#` solid, `=` one-way platform, `p` player start, `e` enemy anchor, `E` elite, `c` chest, `x` exit door, `o` breakable urn, `s` warm shrine, `^` floor spikes (place them on row 7, the walking row). Give it the right `tags` (`start`, `combat`, `elite`, `exit`). Validate widths with the one-liner in §3-style node checks if unsure. Any hand-built room literal (quench) must carry `urns: [], shrines: [], hazards: []`.
 - **World objects and choice pickups:** shrines/chests/vaults spawn `gear` pickups on the floor (`spawnGearChoice(offer, cx, set)` — 92 px apart, tossed 56 px to the right); standing at one and pressing STRIKE takes it (`tryPickGear`, radius 46 px) and its siblings vanish. Labels only show for the set nearest the player (`drawGearLabels`).
 - **Menus → world:** the rule is: a decision should be a thing in the room. Threshold masks are plinths (`ASH_PLINTH`), vaults/whetstone/exit door are objects in the Ashwalk room (`ASH_*` in game.js), the Anvil is `G.layOnAnvil` + STRIKE ×3. Sheets are only: Lift, Anvil bench list, Ledger, Quench list, Ember-Sight, recap, menu, intro.
-- **Numbers to tune:** `SWIFT_BELL` (150 s), `VAULT_CINDERS` (12), `START_HP` (100), `ROOM_COUNT` (6), plus the balance block at the bottom of the skill `ashwright-game-dev`.
+- **Numbers to tune:** `SWIFT_BELL` (150 s), `VAULT_CINDERS` (12), `START_HP` (100), `ROOM_COUNT` (6), `HEAT` (`max`, `dmg` per level, `cinder` multiplier per level, `mend` less per level), `KILN` (`costs`, `odds` per tier, `temprice`, `boonMul`), plus the balance block at the bottom of the skill `ashwright-game-dev`.
+- **Hull-swap / Kiln / Heat (0.2):** add another hull as a `hulls.<enemyType>` entry (hp, heal, speedMul, combo with `hullAtk` naming which enemy attack pose `drawEnemyShape` should use); hull-swap only triggers for an elite whose type has a hull entry. Kiln is a station in `G.forge.stations` (x=1000 — keep it clear of the bottom-right thumb buttons and leave ~120 px between station signs or the plates collide) gated by `kilnOpen()` (Ironbound killed). Tempered items carry `item.tempered = true` from `G.gearOffer()` at `kilnOdds()`; `applyGear` reads the flag, `dmgMul` reads `run.tempered[weaponRef]`.
 
 ## 6. The plan, in order
 
-**Step A — feel and finish (small, do first).**
-1. Real-iPhone pass: forced-landscape sanity (holding it with the notch on the left/right), thumb reach of the three buttons, frame rate.
-2. Attack poses: the hero currently only shows a swoosh; add 2-3 frame wind-up/strike poses (procedural, in `drawPlayer`). Same for one enemy telegraph pose.
-3. Foreground layer: a few dark blurred silhouettes (chains, railing, rubble) at parallax ~1.2 for depth.
-4. Turn on sound and play a full run by ear; tune volumes in `AW.sfx`.
-5. Title screen (the intro sheet is doing this job for now).
+**Step A — feel and finish.**
+1. Real-iPhone pass: forced-landscape sanity (holding it with the notch on the left/right), thumb reach of the three buttons, frame rate (Menu now shows live fps / ms).
+2. [done 2026-12-26] Attack poses + per-weapon art in hand + enemy wind-up/recoil/kneel poses.
+3. [done 2026-12-26] Foreground layer + play-band props.
+4. Turn on sound and play a full run by ear; tune volumes in `AW.sfx`. (still open — needs ears on a phone)
+5. [done 2026-12-26] Title screen.
 
 ### Art direction decision (2026-12-24): no Blender, no real-time 3D
 Reviewed the build with real screenshots (Forge + a Slagfields fight, `bd9d988`). The environment already reads well — layered parallax skyline, brick wall with lit arched windows, lanterns, light shafts, floor mist, hero glow pooled on the floor — and the UI is sharp. The "placeholder" read is **only the actors**: the hero is a circle head + rectangles, enemies are a dark shape + one glowing eye (`game.js` draws everything with `fillRect`/`arc`/radial gradients; zero `drawImage`, zero image assets). So the gap is **character detail and animation, not depth**.
@@ -91,9 +100,11 @@ Reviewed the build with real screenshots (Forge + a Slagfields fight, `bd9d988`)
 
 Do these before any new content (matches Step A order and README's "tuning passes on 0.1 combat feel before new content").
 
-**Step B — 0.2: the two things that make runs different.**
-1. **Hull-swap**: hold STRIKE on an elite's last ~15% HP → prompt appears → you abandon your hull and wear the elite's for the rest of its life (heavy slam, charge). Needs: an elite hull definition, swap prompt UI (one button, big), and the elite to be swappable — the Ironbound already has its moveset separate in data.
-2. **Kiln + Heat**: the Kiln opens in the Forge after the first Ironbound kill; cinders buy gear-quality odds (a second permanent sink). Heat 0–5 toggled at the Lift; beating the Ironbound at your current max Heat drops a Coal for the next tier. Higher Heat: fountains shrank, enemies hit harder, cinders ×2/×3.
+**Step B — 0.2: the two things that make runs different. [both done 2026-12-26]**
+1. [done] **Hull-swap**: an elite at its last 15% HP goes to one knee; hold STRIKE on it to abandon the ember hull and wear the Ironbound's (190 hp, slower, heavy slam + lunging charge) for the rest of the run. `D.hulls` in data.js; `G.wearHull` in game.js; pose phases come from `drawEnemyShape(..., hint = swingDef.hullAtk)`.
+2. [done] **Kiln + Heat**: the Kiln is a small oven station at x=1000 (between Quench and Ember-Sight) that opens after the first Ironbound kill, tiers buy tempered-gear odds. Heat pips in the Lift sheet; a Coal from the Ironbound at your highest unlocked Heat opens the next tier; enemy damage +18%/level, cinders ×2 at Heat 2 and ×3 at 4, the Threshold mends 12% less per level.
+
+**Step B-next (ideas, not started):** more hulls (any elite with a `D.hulls` entry), Heat affecting rooms/objects, Kiln tier visible in the forge itself (bigger fire).
 
 **Step C — 0.3: more dungeon.**
 1. Second stratum (working name: **The Cinder Vats**) with its own tiles and two new enemies; a real boss at the end (the Ironbound becomes a mid-stratum elite).
@@ -121,8 +132,10 @@ Daily seeded run; outfits for the hull; a second skill slot; more enemies per st
 
 ## 8. Known rough edges
 
-- Enemy and hero animations are single poses plus a swoosh — the biggest remaining "not Dead Cells yet" gap. See the art-direction decision above (no Blender; fix by posing, not by 3D).
-- The HUD's mask line is text; no icons.
+- Actors are now posed (wind-up / strike / follow-through / hit / kneel / death) but still one-shot procedural art; the weapon in hand matches the weapon.
+- The HUD mask chips have no names on phone (icon + title only, tooltips don't show on touch).
 - Dying in the Quench resets the tank but keeps the practice timer running; harmless.
 - Sheet content is rebuilt with `innerHTML` on each re-render (fine for now; if a list ever gets long, restore scroll position like the Tiny Town notes say).
 - The second Ashwalk visit in one run (0.3, stratum 2) will need the room to re-arm: `enterAshwalk('exit')` currently assumes the run just ended (banks once, offers vaults once).
+- A worn hull keeps your masks and skill; the two carried weapons are parked (swapping is disabled with "Both hands on the hull") and come back if the run is abandoned.
+- Kiln and Heat are 0.2 as designed in PLAN: neither has been checked on a real phone yet, and the Heat/tempered numbers are first-pass tuning.

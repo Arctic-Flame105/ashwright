@@ -65,7 +65,7 @@ Every enemy telegraphs with the same language, so learning one teaches you all:
 
 ### Build layer (0.1)
 
-2 weapons max (tap the weapon chip to swap), 1 skill, 1 Mask for the run (chosen at the Threshold; more Ashwalks per run will raise it in 0.3). Starting weapon and starting skill are both chosen at the Lift from what you have smelted. Masks are rules, not numbers.
+2 weapons max (tap the weapon chip to swap) or one worn elite hull, 1 skill, 1 Mask for the run (chosen at the Threshold; more Ashwalks per run will raise it in 0.3). Starting weapon and starting skill are both chosen at the Lift from what you have smelted. Masks are rules, not numbers.
 
 - **Weapons (8):** Cleaver (starter) · Hook · Hatchet (thrown) · Pit Mace · Twinfang · Slag Flail (hits behind you) · Slag Pike (long reach) · Emberbow (flat, fast arrows)
 - **Skills (6):** Bellows (starter) · Kiln Toss · Sparkfall (burst around you) · Ember Dash (invulnerable dash that wounds) · Kiln Ward (3 s of glancing blows) · Slag Totem (spits embers for 6 s)
@@ -110,7 +110,7 @@ Landscape only; portrait shows a "turn your phone sideways" card.
 
 ## Roadmap after 0.1
 
-1. **0.2 — Hull-swap + Kiln.** Kill prompt on an elite's last 15% HP: jump your ember into its hull and wear its moveset until it breaks. Second permanent sink at the Kiln (gear quality odds) + Heat 0–5 earned by beating the final boss at your current max.
+1. **0.2 — Hull-swap + Kiln + Heat (built 2026-12-26).** An elite in its last 15% HP drops to one knee: hold STRIKE to abandon the ember hull and wear the Ironbound's (heavy slam + lunging charge) for the rest of the run. The Kiln is the forge fire itself — it opens after the first Ironbound kill and cinders raise the odds offered gear comes out tempered. Heat 0–5 is chosen at the Lift; beating the Ironbound at your highest Heat wins a Coal for the next tier (harder hits, more cinders, a weaker Threshold mend).
 2. **0.3 — A second stratum and a real boss**, route branches on a fixed world graph, the Lift descending only as deep as you have been.
 3. **0.4 — Runes**: permanent traversal gates (cracked walls, a lift hook) that open branch rooms, plus the Map Table.
 4. Tuning passes on the 0.1 combat feel before any new content: it is the thing worth being precious about.
