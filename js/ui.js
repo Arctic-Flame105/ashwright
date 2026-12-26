@@ -11,7 +11,7 @@
   function cache() {
     ['cv', 'hud', 'hpfill', 'hptext', 'hud-status', 'hud-room', 'hud-time', 'hud-cinders', 'hud-sparks', 'btnMenu', 'hud-bp', 'hud-bp-name',
       'forgehint', 'touch', 'stickzone', 'stick', 'sticknub', 'btnAttack', 'btnRoll', 'btnSkill', 'skillLabel', 'skillcd',
-      'sheet', 'sheetBody', 'toast', 'rotate'].forEach(id => { el[id] = document.getElementById(id); });
+      'sheet', 'sheetBody', 'toast', 'rotate', 'title', 't-go'].forEach(id => { el[id] = document.getElementById(id); });
   }
 
   // ---------------------------------------------------------------- toast
@@ -571,6 +571,7 @@
     let h = '<div class="kicker">Ashwright 0.1</div><h2>Menu</h2>' +
       '<p class="lead">Left thumb: move (push up to hop, pull down to drop through). Right thumb: STRIKE, ROLL, SKILL. Keys: A/D move, W or Space jump, J strike, K roll, L skill, E use.</p>' +
       '<div class="row"><div><div class="rt">Sound</div><div class="rs">Synthesised, no assets.</div></div><button class="btn sm" id="m-sound">' + (AW.Snd.on ? 'On' : 'Off') + '</button></div>' +
+      '<div class="row"><div><div class="rt">Frame rate</div><div class="rs">Live reading &mdash; close and reopen this menu to read it again.</div></div><span class="btn sm" style="pointer-events:none">' + (G.fps ? Math.round(G.fps) + ' fps &middot; ' + (G.frameMs || 0).toFixed(1) + ' ms' : '&mdash;') + '</span></div>' +
       '<div class="row"><div><div class="rt">Turn the layout over</div><div class="rs">Swaps which side of the screen the notch sits on when the phone is locked upright.</div></div><button class="btn sm" id="m-flip">' + ((G.meta.flags && G.meta.flags.landFlip) ? 'Flipped' : 'Normal') + '</button></div>' +
       '<div class="row"><div><div class="rt">How the loop pays</div><div class="rs">Cinders bank only at an Ashwalk. Blueprints are lost if you die carrying one. Masks last one run. Smelted blueprints, the Ledger and the Quench last forever.</div></div></div>';
     if (inRun) h += '<div class="row"><div><div class="rt">Abandon this run</div><div class="rs">' + (abandonArmed ? 'Tap again to lose the hull.' : 'Everything carried is lost.') + '</div></div><button class="btn sm" id="m-abandon">' + (abandonArmed ? 'Confirm' : 'Abandon') + '</button></div>';
@@ -594,6 +595,25 @@
     });
   }
 
+  // ---------------------------------------------------------------- title screen
+  // Once per page load: the logo sits over the forge until you wake it. First boot still gets the intro sheet after.
+  function showTitle() {
+    const t = el.title; if (!t) { if (!G.meta.intro) intro(); return; }
+    UI._titleShown = true;
+    G.paused = true;
+    t.classList.remove('hide');
+    const wake = () => {
+      if (t.classList.contains('hide')) return;
+      t.classList.add('hide');
+      G.paused = false;
+      if (!G.meta.intro) intro(); else closeSheet(true);
+      AW.sfx && AW.sfx('ui');
+    };
+    el['t-go'].addEventListener('click', wake);
+    t.addEventListener('pointerdown', wake);
+    UI.wakeTitle = wake;
+  }
+
   // ---------------------------------------------------------------- intro
   function intro() {
     G.paused = true;
@@ -610,6 +630,7 @@
   // ---------------------------------------------------------------- forge hook + HUD tick
   UI.onForge = function () {
     setChrome(); closeSheet();
+    if (!UI._titleShown) return showTitle();   // boot only: title screen, then the intro sheet on a first run
     if (!G.meta.intro) intro();
   };
   UI.onQuench = function () { setChrome(); UI.toast('Tap ☰ to leave the Quench'); };
@@ -651,11 +672,26 @@
           if (bp) { el['hud-bp'].classList.remove('hide'); el['hud-bp-name'].textContent = G.bpName(bp); }
           else el['hud-bp'].classList.add('hide');
         }
+        // masks worn: one small painted mask-chip each (same icon as the rack), plain line when empty
+        const mk = (run.masks || []).join('|');
+        if (lastHud.masks !== mk) {
+          lastHud.masks = mk;
+          const st = el['hud-status'];
+          st.innerHTML = '';
+          if (!run.masks || !run.masks.length) { st.classList.remove('chips'); st.textContent = 'no masks'; }
+          else {
+            st.classList.add('chips');
+            run.masks.forEach(id => {
+              const c = document.createElement('canvas'); c.width = 40; c.height = 40; c.className = 'mchip';
+              c.title = D.masks[id].name; st.appendChild(c);
+              G.drawGear(c.getContext('2d'), 'mask', 20, 20, 1.6, true);
+            });
+          }
+        }
         const ms = (run.masks || []).map(id => D.masks[id].name).join(' · ') || 'no masks';
         if (lastHud.sk !== run.skill + '|' + ms) {
           lastHud.sk = run.skill + '|' + ms;
           el.skillLabel.textContent = D.skills[run.skill].name.split(' ')[0].toUpperCase();
-          el['hud-status'].textContent = ms;
           if (el.weaponBtn) el.weaponBtn.textContent = D.weapons[run.weapons[run.curW]].name + (run.weapons.length > 1 ? ' ⇄' : '');
         }
         const cd = run.skillCD > 0 ? Math.ceil(run.skillCD) : 0;

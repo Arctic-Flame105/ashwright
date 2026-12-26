@@ -1230,6 +1230,8 @@
   function loop(ts) {
     requestAnimationFrame(loop);
     if (!G.lastTs) G.lastTs = ts;
+    const ft = ts - G.lastTs;
+    if (ft > 0 && ft < 500) { G.fps = G.fps ? G.fps * 0.92 + (1000 / ft) * 0.08 : 1000 / ft; G.frameMs = G.frameMs ? G.frameMs * 0.92 + ft * 0.08 : ft; }
     let dt = (ts - G.lastTs) / 1000; G.lastTs = ts;
     if (dt > 0.12) dt = 0.12;
     G.acc += dt;
