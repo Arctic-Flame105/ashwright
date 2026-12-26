@@ -28,7 +28,7 @@ window.AW = window.AW || {};
     Object.keys(AW.DATA.blueprints).forEach(id => { bp[id] = { found: false, smelted: false }; });
     return {
       v: 1, cinders: 0, totalCinders: 0, runs: 0, deaths: 0, clears: 0,
-      bestTime: null, heat: 0, intro: false,
+      bestTime: null, heat: 0, heatMax: 0, kiln: 0, intro: false,
       ledger: {},           // enemyId -> {seen, killed, deaths, attacks:{id:true}, lastKillerAttack}
       blueprints: bp,
       stats: { kills: 0, vaultsSwift: 0, vaultsUnbroken: 0, blueprintsDelivered: 0 },

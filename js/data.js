@@ -427,8 +427,14 @@
       quench: { name: 'The Quench', sub: 'Practise what put you out.',
         lead: 'A cold tank with nothing at stake: set loose what you have killed and learn its wind-ups.' },
       embersight: { name: 'The Ember-Sight', sub: 'See who still carries what you are owed.',
-        lead: 'The brazier shows two debts at a time. The rest change when you look away.' }
+        lead: 'The brazier shows two debts at a time. The rest change when you look away.' },
+      kiln: { name: 'The Kiln', sub: 'Temper the forge.', lead: 'The forge fire, banked high.' }
     },
+
+    // 0.2 Heat: the difficulty you carry down. Beating the Ironbound at your highest Heat wins a Coal for the next tier.
+    HEAT: { max: 5, dmg: 0.18, cinder: [1, 1, 2, 2, 3, 3], mend: 0.12 },
+    // 0.2 Kiln: permanent cinder sink. Each tier raises the odds gear offered to you comes out tempered.
+    KILN: { costs: [30, 55, 90, 140, 200], odds: [0.12, 0.24, 0.36, 0.48, 0.60], temprice: 0.3, boonMul: 2 },
 
     // Ashwalk bell: time the Swift vault allows
     SWIFT_BELL: 150,

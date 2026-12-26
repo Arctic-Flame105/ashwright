@@ -193,6 +193,7 @@
       if (id === 'ledger') return sheetLedger();
       if (id === 'quench') return sheetQuench();
       if (id === 'embersight') return sheetEmbersight();
+      if (id === 'kiln') return sheetKiln();
       G.paused = false; // unknown station: never stay paused with no sheet
     } catch (err) {
       // a sheet that fails to build must not freeze the forge
@@ -307,6 +308,7 @@
       '</div>' +
       '<div class="lift-shaft" style="grid-template-columns:repeat(' + lamps.length + ',1fr)">' + lampHtml + '</div>' +
       '<div class="lift-etch">Rooms 2&ndash;' + (rooms - 1) + ' hide ' + fights + ' fight' + (fights > 1 ? 's' : '') + ' and the Ironbound. The Threshold hands up one mask; only what reaches the Ashwalk banks.</div>' +
+      heatRow(m) +
       '<div class="hooks">' +
         '<div class="hrow"><span class="hlbl">Weapon in hand</span><div class="hscroll">' + (ws.length > 1 ? ws.map((g, i) => hook('weapon', g, i, 'data-startw')).join('') : sole('weapon', curW)) + '</div></div>' +
         '<div class="hrow"><span class="hlbl">Skill in hand</span><div class="hscroll">' + (ss.length > 1 ? ss.map((g, i) => hook('skill', g, i, 'data-starts')).join('') : sole('skill', curS)) + '</div></div>' +
@@ -316,7 +318,55 @@
     openSheet(h, 'lift');
     onAll('[data-startw]', (e, n) => { G.startWeapon = n.getAttribute('data-startw'); G.meta.flags.startWeapon = G.startWeapon; G.saveSoon(); AW.sfx('ui'); sheetLift(); });
     onAll('[data-starts]', (e, n) => { G.startSkill = n.getAttribute('data-starts'); G.meta.flags.startSkill = G.startSkill; G.saveSoon(); AW.sfx('ui'); sheetLift(); });
+    const stepHeat = d => { const m2 = G.meta, v = Math.min(m2.heatMax || 0, Math.max(0, (m2.heat || 0) + d)); if (v !== m2.heat) { m2.heat = v; G.saveSoon(); AW.sfx('ui'); sheetLift(); } };
+    on('#h-down', () => stepHeat(-1)); on('#h-up', () => stepHeat(1));
+    onAll('[data-heat]', (e, n) => { const v = +n.getAttribute('data-heat'); if (v >= 0 && v <= (G.meta.heatMax || 0)) { G.meta.heat = v; G.saveSoon(); AW.sfx('ui'); sheetLift(); } });
     on('#s-descend', () => { closeSheet(true); G.descend(); });
+    on('#s-back', () => closeSheet());
+  }
+
+  // 0.2 Heat: the difficulty you choose to carry down (pips up to what a Coal has opened)
+  function heatRow(m) {
+    const hMax = D.HEAT.max, unlocked = Math.min(hMax, m.heatMax || 0), sel = Math.min(unlocked, Math.max(0, m.heat || 0));
+    let pips = '';
+    for (let i = 0; i < hMax; i++) {
+      const on = i < sel, open = i < unlocked;
+      pips += '<button class="hpip' + (on ? ' on' : '') + (open ? '' : ' locked') + '" data-heat="' + (i + 1) + '"' + (open ? '' : ' disabled') + ' aria-label="Heat ' + (i + 1) + '"></button>';
+    }
+    const parts = [];
+    if (sel > 0) {
+      parts.push('+' + Math.round(D.HEAT.dmg * sel * 100) + '% enemy damage');
+      if (D.HEAT.cinder[sel] > 1) parts.push('cinders \u00d7' + D.HEAT.cinder[sel]);
+      parts.push('the Threshold mends less');
+    }
+    const note = parts.length ? parts.join(' &middot; ') : (unlocked === 0 ? 'Clear it cold first &mdash; beat the Ironbound at your highest Heat to win a Coal for the next tier.' : 'No Heat: the Slagfields at their own temperature.');
+    return '<div class="heatrow"><span class="hlbl">Heat</span><div class="hpips">' + pips + '</div>' +
+      (unlocked > 0 ? '<button class="btn sm heatb" id="h-down"' + (sel <= 0 ? ' disabled' : '') + '>&minus;</button><button class="btn sm heatb" id="h-up"' + (sel >= unlocked ? ' disabled' : '') + '>+</button>' : '') +
+      '<span class="heatnote">' + note + '</span></div>';
+  }
+
+  // ---------------------------------------------------------------- The Kiln: temper the forge
+  function sheetKiln() {
+    const m = G.meta, t = m.kiln || 0, cost = G.kilnCost(), odds = t ? D.KILN.odds[t - 1] : 0;
+    const next = (cost != null && t < D.KILN.odds.length) ? D.KILN.odds[t] : null;
+    const pct = v => Math.round(v * 100) + '%';
+    let pips = '';
+    for (let i = 0; i < D.KILN.costs.length; i++) pips += '<i class="' + (i < t ? 'lit' : '') + '"></i>';
+    const h = '<div class="stage kiln">' +
+      '<div class="k-head"><b>The Kiln</b><em>' + (t ? 'tier ' + t + ' &mdash; the forge runs hot' : 'the forge fire, banked high') + '</em></div>' +
+      '<div class="k-body">' +
+        '<div class="k-oven"><div class="k-dome"><div class="k-mouth"><i></i><i></i><i></i></div></div><div class="k-pips">' + pips + '</div></div>' +
+        '<div class="k-txt">' +
+          '<span class="k-line">' + (odds > 0 ? 'Gear offered to you comes out <b>tempered ' + pct(odds) + '</b> of the time.' : 'A cold forge tempers nothing it offers you.') + '</span>' +
+          '<p class="k-desc">A tempered weapon deals <b>+' + Math.round(D.KILN.temprice * 100) + '%</b> damage for the whole run; a tempered boon gives twice as much. Chests, vaults and shrines all draw from the same fire.</p>' +
+          '<span class="k-next">' + (cost == null ? 'It is as hot as it will go.' : (next != null ? 'The next stoke makes it <b>tempered ' + pct(next) + '</b>.' : '')) + '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="k-foot"><span class="k-cin">Cinders <b>' + m.cinders + '</b></span><span class="e-btns">' +
+        (cost != null ? '<button class="btn ' + (m.cinders >= cost ? 'primary' : '') + ' sm" id="s-stoke">' + (m.cinders >= cost ? 'Stoke the fire &middot; ' + cost : cost + ' cinders to stoke') + '</button>' : '') +
+        '<button class="btn ghost" id="s-back">Step back</button></span></div></div>';
+    openSheet(h, 'kiln');
+    on('#s-stoke', () => { if (G.kilnTemper()) sheetKiln(); });
     on('#s-back', () => closeSheet());
   }
 

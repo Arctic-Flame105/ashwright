@@ -49,7 +49,8 @@
       floor: GROUND,
       grid: (function () { const g = []; for (let r = 0; r < ROWS; r++) { const line = []; for (let c = 0; c < COLS; c++) line.push(r >= 8 ? '#' : '.'); g.push(line); } return g; })(),
       stations: [
-        { id: 'lift', x: 150 }, { id: 'anvil', x: 392 }, { id: 'ledger', x: 634 }, { id: 'quench', x: 876 }, { id: 'embersight', x: 1118 }
+        { id: 'lift', x: 150 }, { id: 'anvil', x: 392 }, { id: 'ledger', x: 634 }, { id: 'quench', x: 876 }, { id: 'embersight', x: 1118 },
+        { id: 'kiln', x: 1200 }   // the forge's own fire; only a station once the Ironbound has been put out
       ],
       near: null,
       props: makeProps(1337),
@@ -65,7 +66,7 @@
     const p = G.player;
     if (G.forge.hammerT > 0) G.forge.hammerT = Math.max(0, G.forge.hammerT - dt);
     let near = null, best = 999;
-    for (const s of G.forge.stations) { const d = Math.abs(p.x - s.x); if (d < 58 && d < best) { best = d; near = s; } }
+    for (const s of G.forge.stations) { if (s.id === 'kiln' && !kilnOpen()) continue; const d = Math.abs(p.x - s.x); if (d < 58 && d < best) { best = d; near = s; } }
     G.forge.near = near;
     const act = In.pressed.attack || In.pressed.use;
     if (G.forge.smelt) {
@@ -119,7 +120,7 @@
       seed: U.newSeed(), depth: 0, rooms: null, roomIdx: 0, t: 0, unbroken: true, afterburnT: 0,
       hp: D.START_HP, maxhp: D.START_HP, sparks: 0, cindersHeld: 0, carried: null, kills: 0,
       weapons: [G.startWeapon], curW: 0, skill: G.startSkill, masks: [], skillCD: 0, wb: 0, hull: null,
-      newAttacks: {}, seenEnemy: {}
+      heat: Math.min(G.meta.heatMax || 0, D.HEAT.max, Math.max(0, G.meta.heat || 0)), tempered: {}, newAttacks: {}, seenEnemy: {}
     };
     G.run = run;
     G.player = newPlayer(210, GROUND);
@@ -248,7 +249,9 @@
     G.ash = { phase: phase, res: res || null, offer: [], taken: null, opened: {}, t: 0 };
     if (phase === 'entry') {
       G.ash.offer = G.maskOffer(3);
-      run.hp = run.maxhp; // hull mended at the threshold
+      // hull mended at the threshold — less of it mends the hotter you came down
+      const mend = Math.round(run.maxhp * Math.max(0.2, 1 - D.HEAT.mend * ((run && run.heat) || 0)));
+      run.hp = Math.min(run.maxhp, run.hp + mend);
     }
     G.room = {
       index: -1, purpose: 'ashwalk', tileId: 'ashwalk', grid: ashGrid(),
@@ -278,12 +281,12 @@
     if (!res || A.opened[which]) return;
     A.opened[which] = true;
     const x = which === 'swift' ? ASH_SWIFT : ASH_UNBROKEN;
-    G.addCinders(D.VAULT_CINDERS);
+    G.addCinders(D.VAULT_CINDERS * cinderMul());
     if (which === 'swift') m.stats.vaultsSwift++; else m.stats.vaultsUnbroken++;
     G.saveSoon();
     AW.sfx('vault');
     burst(x, GROUND - 44, 18, '#ffd27a', 240);
-    toast((which === 'swift' ? 'Swift vault' : 'Unbroken vault') + ': +' + D.VAULT_CINDERS + ' cinders — take one');
+    toast((which === 'swift' ? 'Swift vault' : 'Unbroken vault') + ': +' + (D.VAULT_CINDERS * cinderMul()) + ' cinders — take one');
     spawnGearChoice(G.gearOffer(), x, 'vault-' + which);
   }
 
@@ -368,23 +371,28 @@
       return it.ref !== 'bellows' || !G.run || G.run.skill !== it.ref;
     });
     const out = U.shuffle(Math.random, pool).slice(0, 3);
-    for (let i = 0; out.length < 3 && i < BOONS.length; i++) out.push(BOONS[i]);
+    for (let i = 0; out.length < 3 && i < BOONS.length; i++) out.push(Object.assign({}, BOONS[i]));
+    // 0.2 Kiln: a hotter forge tempers some of what it offers you (weapons + boons, not skills)
+    const od = kilnOdds();
+    if (od > 0) for (const it of out) if (it.kind !== 'skill' && Math.random() < od) it.tempered = true;
     return out;
   };
   G.applyGear = function (opt) {
     const run = G.run; if (!run) return;
+    const tp = !!opt.tempered, bm = tp ? D.KILN.boonMul : 1;
     if (opt.kind === 'weapon') {
-      if (run.weapons.indexOf(opt.ref) >= 0) { toast('You already carry the ' + opt.name); return; }
+      if (run.weapons.indexOf(opt.ref) >= 0) { if (tp && run.tempered) run.tempered[opt.ref] = true; toast('Tempered ' + opt.name + ' — it bites harder'); return; }
       if (run.weapons.length < 2) run.weapons.push(opt.ref); else { run.weapons[1] = opt.ref; run.curW = 1; }
       run.curW = run.weapons.indexOf(opt.ref);
-      toast('Carrying the ' + opt.name);
+      if (tp && run.tempered) run.tempered[opt.ref] = true;
+      toast((tp ? 'Tempered ' : 'Carrying the ') + opt.name + (tp ? ' — +' + Math.round(D.KILN.temprice * 100) + '% damage' : ''));
     } else if (opt.kind === 'skill') {
       run.skill = opt.ref; toast('Skill: ' + opt.name);
     } else if (opt.kind === 'sparks') {
-      run.sparks += 10; toast('+10 sparks');
+      const n = 10 * bm; run.sparks += n; toast('+' + n + ' sparks' + (tp ? ' — tempered' : ''));
     } else if (opt.kind === 'maxhp') {
-      run.maxhp += 12; run.hp = Math.min(run.maxhp, run.hp + 12); if (G.player) G.player.hp = run.hp; toast('+12 maximum health');
-    } else { healPlayer(14); }
+      const n = 12 * bm; run.maxhp += n; run.hp = Math.min(run.maxhp, run.hp + n); if (G.player) G.player.hp = run.hp; toast('+' + n + ' maximum health' + (tp ? ' — tempered' : ''));
+    } else { const n = 14 * bm; healPlayer(n); if (tp) toast('+' + n + ' health — tempered'); }
     AW.sfx('chest');
   };
   G.swapWeapon = function () {
@@ -618,7 +626,27 @@
     toast('You wear the Ironbound — ' + h.name);
   };
   function reachMul() { return hasMask('longarm') ? 1.22 : 1; }
-  function dmgMul() { return (1 + 0.15 * ((G.run && G.run.wb) || 0)) * (hasMask('glass') ? 1.3 : 1); }
+  function dmgMul() {
+    const run = G.run;
+    let m = (1 + 0.15 * ((run && run.wb) || 0)) * (hasMask('glass') ? 1.3 : 1);
+    // 0.2 Kiln: a tempered weapon offered by the forge hits harder for the whole run
+    if (run && run.tempered) { const w = curWeapon(); if (w && run.tempered[w.ref]) m *= 1 + D.KILN.temprice; }
+    return m;
+  }
+  // 0.2 Heat: the chosen difficulty (0..heatMax), read from the run
+  function runHeat() { return (G.run && G.run.heat) || 0; }
+  function cinderMul() { return D.HEAT.cinder[Math.min(D.HEAT.cinder.length - 1, runHeat())] || 1; }
+  // 0.2 Kiln: opens the first time the Ironbound is killed; each tier raises the tempered odds
+  function kilnOpen() { const L = G.meta.ledger && G.meta.ledger.ironbound; return !!(L && L.killed > 0); }
+  function kilnOdds() { const t = G.meta.kiln || 0; return t > 0 ? (D.KILN.odds[t - 1] || 0) : 0; }
+  G.kilnCost = function () { const t = G.meta.kiln || 0; return t >= D.KILN.costs.length ? null : D.KILN.costs[t]; };
+  G.kilnTemper = function () {
+    const cost = G.kilnCost(); if (cost == null) return false;
+    if (G.meta.cinders < cost) { AW.sfx('deny'); toast('Not enough cinders — ' + cost + ' needed'); return false; }
+    G.meta.cinders -= cost; G.meta.kiln = (G.meta.kiln || 0) + 1; G.saveSoon();
+    AW.sfx('unlock'); toast('The forge burns hotter — Kiln tier ' + G.meta.kiln);
+    return true;
+  };
 
   function startSwing(idx, p) {
     const w = curWeapon(), combo = w.def.combo;
@@ -783,7 +811,15 @@
         dropPickup('bp', e.x, e.y - e.h * 0.6, U.pick(Math.random, cands));
       }
     }
-    if (def.elite) toast('The Ironbound settles.');
+    if (def.elite) {
+      toast('The Ironbound settles.');
+      // 0.2 Heat: beat it at your highest unlocked Heat and it leaves a Coal that opens the next tier
+      if (run.heat >= (m.heatMax || 0) && (m.heatMax || 0) < D.HEAT.max) {
+        m.heatMax = (m.heatMax || 0) + 1;
+        toast('A Coal in the ash — Heat ' + m.heatMax + ' is open at the Lift');
+        AW.sfx('unlock');
+      }
+    }
     G.saveSoon();
   }
 
@@ -857,7 +893,7 @@
     const run = G.run; if (!run) return;
     k.taken = true;
     if (k.type === 'spark') { run.sparks++; AW.sfx('spark'); }
-    else if (k.type === 'cinder') { run.cindersHeld++; AW.sfx('cinder'); burst(k.x, k.y, 4, '#ffcf7a', 120); }
+    else if (k.type === 'cinder') { run.cindersHeld += cinderMul(); AW.sfx('cinder'); burst(k.x, k.y, 4, '#ffcf7a', 120); }
     else if (k.type === 'heart') { healPlayer(10); AW.sfx('chest'); }
   }
   function pickBlueprint(id) {
@@ -934,6 +970,7 @@
     if (G.mode !== 'run' && G.mode !== 'quench') return;
     if (p.invuln > 0 || p.state === 'dead') return;
     let d = dmg;
+    if (G.mode === 'run' && runHeat() > 0) d *= 1 + D.HEAT.dmg * runHeat();
     if (G.mode === 'run' && hasMask('slagskin')) d *= 0.85;
     if (p.wardT > 0) d *= 0.4;
     d = Math.round(d * 10) / 10;
@@ -2016,8 +2053,9 @@
     }
     for (const k of G.pickups) {
       if (k.type !== 'gear' || k.set !== bestSet) continue;
-      const txt = k.item.name.toUpperCase() + (k === near && p.onGround ? '  ·  STRIKE' : '');
-      drawPlate(ctx, txt, k.x, k.y - 38, 'rgba(20,14,11,.94)', '#ffe6c4', 'rgba(255,196,120,.55)', '700 9px ui-sans-serif,system-ui,sans-serif');
+      const tp = !!k.item.tempered;
+      const txt = k.item.name.toUpperCase() + (tp ? '  ·  TEMPERED' : '') + (k === near && p.onGround ? '  ·  STRIKE' : '');
+      drawPlate(ctx, txt, k.x, k.y - 38, 'rgba(20,14,11,.94)', tp ? '#ffe6a8' : '#ffe6c4', tp ? 'rgba(255,214,120,.85)' : 'rgba(255,196,120,.55)', '700 9px ui-sans-serif,system-ui,sans-serif');
     }
   }
 
@@ -2120,11 +2158,19 @@
   };
 
   // a gear pickup on the floor: colour+shape says what it is, the plate above says its name
-  function drawGearItem(ctx, kind, x, y, s) {
+  function drawGearItem(ctx, kind, x, y, s, tempered) {
     const col = kind === 'weapon' ? '255,196,110' : kind === 'skill' ? '140,214,255' : kind === 'maxhp' ? '196,220,236' : kind === 'sparks' ? '255,236,170' : '255,120,100';
     const g = ctx.createRadialGradient(x, y, 2, x, y, 26 * s);
     g.addColorStop(0, 'rgba(' + col + ',.42)'); g.addColorStop(1, 'rgba(' + col + ',0)');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 26 * s, 0, 6.3); ctx.fill();
+    if (tempered) {
+      // Kiln-tempered: a gold ring and slow sparkle so it reads before the label does
+      const tw = 0.6 + 0.4 * Math.sin(G.t * 6 + x);
+      ctx.strokeStyle = 'rgba(255,226,150,' + (0.55 + 0.4 * tw) + ')'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, 19 * s, 0, 6.3); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,238,180,' + tw + ')';
+      for (let i = 0; i < 3; i++) { const a = G.t * 1.6 + i * 2.1; ctx.beginPath(); ctx.arc(x + Math.cos(a) * 21 * s, y + Math.sin(a) * 14 * s, 1.6, 0, 6.3); ctx.fill(); }
+    }
     ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
     if (kind === 'weapon') {
       ctx.fillStyle = '#ffe6b0'; ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(5, -4); ctx.lineTo(2, 8); ctx.lineTo(-2, 8); ctx.lineTo(-5, -4); ctx.closePath(); ctx.fill();
@@ -2147,7 +2193,7 @@
 
   function drawPickup(ctx, k) {    const bob = Math.sin((k.t || 0) * 4) * 2;
     if (k.type === 'gear') {
-      drawGearItem(ctx, k.item.kind, k.x, k.y + bob, 1);
+      drawGearItem(ctx, k.item.kind, k.x, k.y + bob, 1, !!k.item.tempered);
       return;
     }
     if (k.type === 'spark') {
@@ -2836,6 +2882,11 @@
       for (const b in D.blueprints) { const x = m.blueprints[b]; if (!x.found && !x.smelted) return 'Debts unpaid'; }
       return 'Nothing owed';
     }
+    if (id === 'kiln') {
+      const t = m.kiln || 0, c = G.kilnCost();
+      if (c == null) return 'Hot as it will go';
+      return t ? 'Tier ' + t + ' \u00b7 stoke ' + c : 'Stoke ' + c + ' cinders';
+    }
     return info.sub;
   }
 
@@ -2874,6 +2925,7 @@
     drawCoalHeap(ctx);
 
     for (const s of st) {
+      if (s.id === 'kiln' && !kilnOpen()) continue;
       const info = D.stations[s.id];
       const smelting = s.id === 'anvil' && !!G.forge.smelt;
       const near = G.forge.near === s || smelting;
@@ -2963,6 +3015,17 @@
       ctx.fillStyle = '#140d0b'; ctx.beginPath(); ctx.ellipse(0, -34, 18, 10, 0, 0, 6.3); ctx.fill();
       ctx.fillStyle = '#ff8a2a'; ctx.beginPath(); ctx.arc(0, -34, 6, 0, 6.3); ctx.fill();
       ctx.fillStyle = on; ctx.fillRect(-3, -14, 6, 20); ctx.fillRect(-14, 8, 28, 5);
+    } else if (id === 'kiln') {
+      // a squat brick oven: dome, iron door, and the fire behind it
+      ctx.fillStyle = '#3b2a22'; ctx.beginPath(); ctx.moveTo(-24, 0); ctx.lineTo(-24, -22); ctx.quadraticCurveTo(0, -52, 24, -22); ctx.lineTo(24, 0); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(12,10,9,.7)'; ctx.lineWidth = 1.4;
+      for (let r = 0; r < 3; r++) { ctx.beginPath(); ctx.moveTo(-22 + r, -10 - r * 11); ctx.lineTo(22 - r, -10 - r * 11); ctx.stroke(); }
+      ctx.fillStyle = '#14100e'; ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(-12, -12); ctx.quadraticCurveTo(0, -24, 12, -12); ctx.lineTo(12, 0); ctx.closePath(); ctx.fill();
+      const kg = ctx.createRadialGradient(0, -8, 1, 0, -8, 14);
+      kg.addColorStop(0, 'rgba(255,220,150,' + (near ? 0.95 : 0.55) + ')'); kg.addColorStop(0.5, 'rgba(255,130,40,.5)'); kg.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = kg; ctx.beginPath(); ctx.arc(0, -8, 14, 0, 6.3); ctx.fill();
+      ctx.fillStyle = on; ctx.fillRect(-26, -3, 52, 5);
+      ctx.fillStyle = '#ff8a2a'; ctx.beginPath(); ctx.arc(0, -46, 3.4, 0, 6.3); ctx.fill();
     }
   }
 })(window.AW);

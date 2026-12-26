@@ -403,3 +403,45 @@ canvas#cv{position:absolute;inset:0 var(--sar,0px) 0 var(--sal,0px);width:calc(1
 .t-foot{margin-top:16px;font-size:9.5px;letter-spacing:.2em;text-transform:uppercase;color:#7d6a5b;}
 #hud-status.chips{display:flex;gap:5px;align-items:center;min-height:18px;}
 #hud-status canvas.mchip{width:20px;height:20px;display:block;border-radius:50%;background:rgba(30,18,10,.85);border:1px solid #5a3a1c;padding:1px;}
+
+/* ---------- Heat row (Lift) ---------- */
+.heatrow{display:flex;align-items:center;gap:8px;margin:8px 0 4px;padding:6px 10px;border:1px solid #2c3f50;border-radius:10px;background:rgba(10,20,28,.55);flex-wrap:wrap;}
+.heatrow .hlbl{font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:#8fb0c4;}
+.hpips{display:flex;gap:5px;}
+.hpip{width:16px;height:16px;padding:0;border-radius:4px;border:1px solid #3b5366;background:rgba(8,16,22,.8);cursor:pointer;transform:rotate(45deg);}
+.hpip.on{background:linear-gradient(180deg,#ffd58a,#ff7a22);border-color:#ffcf8a;box-shadow:0 0 10px rgba(255,130,40,.7);}
+.hpip.locked{opacity:.35;cursor:default;background:repeating-linear-gradient(45deg,#1a2a36,#1a2a36 3px,#0d161d 3px,#0d161d 6px);}
+.heatb{padding:3px 9px;min-width:28px;line-height:1.2;}
+.heatb[disabled]{opacity:.35;}
+.heatnote{font-size:10.5px;color:#a9c2d2;letter-spacing:.03em;}
+/* ---------- The Kiln (stage) ---------- */
+.stage.kiln{color:#f6ddc2;border:1px solid #5a2c14;background:
+  radial-gradient(ellipse 80% 90% at 78% 110%,rgba(255,120,40,.42),rgba(255,90,20,0) 62%),
+  repeating-linear-gradient(0deg,rgba(255,255,255,.028) 0 1px,transparent 1px 26px),
+  repeating-linear-gradient(90deg,rgba(255,255,255,.028) 0 1px,transparent 1px 40px),
+  linear-gradient(180deg,#231410,#150c09 70%,#0e0807);}
+.k-head{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;}
+.k-head b{font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:#ffe2b8;}
+.k-head em{font-style:normal;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#d49668;}
+.k-body{display:flex;gap:16px;align-items:center;}
+.k-oven{flex:0 0 170px;display:flex;flex-direction:column;align-items:center;gap:8px;}
+.k-dome{position:relative;width:150px;height:112px;border-radius:80px 80px 8px 8px;background:linear-gradient(180deg,#4a2f24,#2c1a13 70%);border:1px solid #6b3a22;
+  background-image:repeating-linear-gradient(0deg,rgba(0,0,0,.28) 0 1px,transparent 1px 16px),repeating-linear-gradient(90deg,rgba(0,0,0,.22) 0 1px,transparent 1px 34px);
+  box-shadow:inset 0 -20px 34px rgba(0,0,0,.5);overflow:hidden;}
+.k-mouth{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:78px;height:62px;border-radius:46px 46px 0 0;background:radial-gradient(ellipse 70% 90% at 50% 100%,#ffe6a8,#ff8a2a 34%,#8a2c0c 62%,#160c08 86%);border:1px solid #1a0f0a;overflow:hidden;}
+.k-mouth i{position:absolute;bottom:-6px;left:18%;width:16px;height:44px;border-radius:50% 50% 20% 20%;background:linear-gradient(180deg,rgba(255,236,170,.95),rgba(255,130,40,.2));animation:kTongue 1.1s ease-in-out infinite;}
+.k-mouth i:nth-child(2){left:42%;height:56px;animation-delay:.3s;}
+.k-mouth i:nth-child(3){left:64%;height:38px;animation-delay:.55s;}
+@keyframes kTongue{0%,100%{transform:scaleY(.8) translateY(4px);opacity:.8;}50%{transform:scaleY(1.08) translateY(-2px);opacity:1;}}
+.k-pips{display:flex;gap:6px;}
+.k-pips i{width:14px;height:14px;border-radius:3px;transform:rotate(45deg);background:#241812;border:1px solid #4a2f22;}
+.k-pips i.lit{background:linear-gradient(180deg,#ffd58a,#ff7a22);border-color:#ffcf8a;box-shadow:0 0 10px rgba(255,130,40,.7);}
+.k-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;}
+.k-line{font-size:12.5px;color:#f3dcc4;line-height:1.35;}
+.k-line b,.k-next b{color:#ffcf8a;}
+.k-desc{margin:0;font-size:11.5px;line-height:1.45;color:#c9ad96;}
+.k-next{font-size:11px;letter-spacing:.04em;color:#e0a878;}
+.k-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,150,80,.18);}
+.k-cin{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#d49668;}
+.k-cin b{color:#ffe2b8;font-size:13px;margin-left:4px;}
+.k-foot .e-btns{display:flex;gap:8px;align-items:center;}
