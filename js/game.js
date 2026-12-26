@@ -23,7 +23,7 @@
       x: x, y: y, vx: 0, vy: 0, w: 26, h: 38, face: 1, onGround: false, onPlatform: false, platformStand: false,
       state: 'idle', t: 0, swing: 0, swingDef: null, swung: false, hitSet: new Set(), comboNext: 0, comboT: 0,
       rollDir: 1, rollCD: 0, invuln: 0, flash: 0, dropT: 0, coyote: 0, trailT: 0, stepT: 0,
-      bufAtk: 0, bufRoll: 0, bufSkill: 0, bufJump: 0, wardT: 0
+      bufAtk: 0, bufRoll: 0, bufSkill: 0, bufJump: 0, wardT: 0, landT: 0, hullT: 0
     };
   }
   function toast(msg) { if (AW.UI && AW.UI.toast) AW.UI.toast(msg); }
@@ -479,6 +479,7 @@
     p.coyote = Math.max(0, p.coyote - dt);
     p.wardT = Math.max(0, p.wardT - dt);
     p.dropT = Math.max(0, p.dropT - dt);
+    p.landT = Math.max(0, p.landT - dt);
     p.bufAtk = Math.max(0, p.bufAtk - dt); p.bufRoll = Math.max(0, p.bufRoll - dt); p.bufSkill = Math.max(0, p.bufSkill - dt); p.bufJump = Math.max(0, p.bufJump - dt);
     if (In.pressed.jump) p.bufJump = 0.12;
     if (combat) {
@@ -523,10 +524,13 @@
 
     p.vy = Math.min(p.vy + GRAV * dt, 1400);
     const prevFeet = p.y;
+    const wasGround = p.onGround, fallV = p.vy;
     p.x += p.vx * dt;
     resolveX(p);
     p.y += p.vy * dt;
     resolveY(p, prevFeet);
+    // landing: squash the pose for a beat, scaled by how hard the fall was
+    if (!wasGround && p.onGround && fallV > 260) { p.landT = 0.14; if (fallV > 560) { burst(p.x, p.y, 4, '#6b4a33', 80); } }
     if (p.onGround) p.coyote = 0.1; // standing refreshes the ledge-grace timer
     p.x = clamp(p.x, 14, ROOM_W - 14);
     if (p.y > ROOM_H + 80) { p.y = GROUND; p.vy = 0; }
@@ -1531,6 +1535,80 @@
     }
   }
 
+  // ---------------- foreground: near silhouettes sliding faster than the room (depth over the play field)
+  function drawForeground(ctx) {
+    const cam = G.camX, par = 0.3, sp = 460;
+    const i0 = Math.floor((cam - 240) / sp), i1 = Math.ceil((cam + G.viewW + 240) / sp);
+    for (let i = i0; i <= i1; i++) {
+      const sx = i * sp - cam * par + (hash2(i, 3) - 0.5) * 140;
+      const h = hash2(i, 5);
+      // low rubble along the bottom edge of the world (below the walking line)
+      const w = 110 + h * 120, x0 = sx - 80;
+      ctx.fillStyle = 'rgba(6,8,10,.88)';
+      ctx.beginPath(); ctx.moveTo(x0, 405);
+      for (let q = 0; q <= 6; q++) {
+        const u = q / 6;
+        ctx.lineTo(x0 + w * u, 404 - (16 + 30 * hash2(i * 7 + q, 11)) * Math.sin(u * Math.PI) * (0.55 + 0.45 * h));
+      }
+      ctx.lineTo(x0 + w, 405); ctx.closePath(); ctx.fill();
+      if (h > 0.52) { // a bent length of pipe standing out of the rubble
+        ctx.fillStyle = 'rgba(5,7,9,.9)';
+        const pw = 7 + h * 6, ph = 22 + h * 34;
+        ctx.fillRect(x0 + w * 0.24, 396 - ph, pw, ph);
+        ctx.fillRect(x0 + w * 0.24, 396 - ph, pw + 16, pw * 0.6);
+      }
+      if (h > 0.78) { // a railing stub
+        ctx.fillStyle = 'rgba(5,7,9,.86)';
+        for (let q = 0; q < 4; q++) ctx.fillRect(x0 + 10 + q * 30, 404 - 54 - q * 3, 5, 54);
+        ctx.fillRect(x0 + 6, 404 - 48, 104, 5);
+      }
+    }
+    // heavy chains hanging near the top, out of focus, swaying
+    const sp2 = 640;
+    const j0 = Math.floor((cam - 200) / sp2), j1 = Math.ceil((cam + G.viewW + 200) / sp2);
+    for (let j = j0; j <= j1; j++) {
+      const h = hash2(j, 23);
+      if (h < 0.35) continue;
+      const sx = j * sp2 - cam * par * 1.5 + h * 220;
+      const len = 34 + h * 60, sway = Math.sin(G.t * 0.7 + j) * 3;
+      ctx.strokeStyle = 'rgba(4,6,8,.86)'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(sx, 58); ctx.quadraticCurveTo(sx + sway * 0.5, 58 + len * 0.6, sx + sway, 58 + len); ctx.stroke();
+      ctx.fillStyle = 'rgba(4,6,8,.88)';
+      for (let q = 4; q < len; q += 14) ctx.fillRect(sx - 4.8 + sway * q / len, 58 + q, 9.6, 8);
+      ctx.fillStyle = 'rgba(4,6,8,.88)';
+      ctx.beginPath(); ctx.arc(sx + sway, 62 + len, 7, 0, 6.3); ctx.fill();
+    }
+  }
+
+  // ---------------- play-band dressing behind the actors: floor grates, vents with a warm draught, loose rubble
+  function drawGroundBand(ctx) {
+    const sp = 250, salt = G.room ? (G.room.index * 13 + 5) : 0;
+    const i0 = Math.floor((G.camX - 120) / sp), i1 = Math.ceil((G.camX + G.viewW + 120) / sp);
+    for (let i = i0; i <= i1; i++) {
+      const x = i * sp + hash2(i + salt, 2) * 120;
+      const h = hash2(i + salt, 4);
+      if (h < 0.42) {
+        // a drain grate set into the floor line, with a warm draught leaking up
+        const gw = 34 + h * 30;
+        ctx.fillStyle = 'rgba(8,12,15,.95)'; ctx.fillRect(x, GROUND - 3, gw, 7);
+        ctx.fillStyle = 'rgba(30,44,54,.9)';
+        for (let q = 3; q < gw - 3; q += 6) ctx.fillRect(x + q, GROUND - 2.4, 3, 6);
+        const pulse = 0.5 + 0.5 * Math.sin(G.t * 1.7 + i);
+        const g = ctx.createLinearGradient(0, GROUND, 0, GROUND - 34);
+        g.addColorStop(0, 'rgba(255,140,60,' + (0.12 + 0.06 * pulse) + ')'); g.addColorStop(1, 'rgba(255,140,60,0)');
+        ctx.fillStyle = g; ctx.fillRect(x + 2, GROUND - 34, gw - 4, 34);
+      } else if (h > 0.72) {
+        // loose rubble + a dropped plate on the floor (flat, under the feet, never reads as a platform)
+        ctx.fillStyle = 'rgba(16,24,30,.85)';
+        for (let q = 0; q < 4; q++) {
+          const rx = x + q * 11 + hash2(i + salt, q) * 6, rw = 5 + hash2(i, q + 9 + salt) * 7;
+          ctx.fillRect(rx, GROUND - 2 - hash2(q, i + salt) * 3, rw, 3);
+        }
+        ctx.fillStyle = 'rgba(120,166,188,.10)'; ctx.fillRect(x + 2, GROUND - 4.5, 16, 1.4);
+      }
+    }
+  }
+
   // ---------------- ambient air: embers rising from the fires + pale motes drifting down
   function ambientEmbers(dt, rate, count) {
     G.emberT -= dt;
@@ -1755,6 +1833,7 @@
     drawProps(ctx, G.room.props, 0.2);
     drawTiles(ctx, G.room.grid);
     drawMist(ctx);
+    drawGroundBand(ctx);
     // exit
     if (G.mode === 'run') {
       const ex = G.room.exit ? G.room.exit.col * TILE + 20 : ROOM_W - 30;
@@ -1790,7 +1869,7 @@
     // projectiles
     for (const b of G.projs) drawProj(ctx, b);
     // player
-    if (G.mode !== 'dying' && G.player) drawPlayer(ctx, G.player);
+    if (G.player) drawPlayer(ctx, G.player);
     // particles
     for (const q of G.particles) {
       const a = Math.max(0, q.life / q.max);
@@ -1798,6 +1877,7 @@
       ctx.beginPath(); ctx.arc(q.x, q.y, q.size * (0.5 + a * 0.5), 0, 6.3); ctx.fill();
     }
     ctx.globalAlpha = 1;
+    drawForeground(ctx);
     drawTexts(ctx);
     if (G.pickups.length) drawGearLabels(ctx);
   }
@@ -1993,12 +2073,10 @@
       ctx.fillStyle = '#ffb0a0'; ctx.beginPath(); ctx.arc(0, 3, 8, 0, 6.3); ctx.fill();
       ctx.fillStyle = '#ffe6c4'; ctx.fillRect(-2, -12, 4, 7);
       ctx.fillStyle = '#ff6a55'; ctx.beginPath(); ctx.arc(0, 3, 4, 0, 6.3); ctx.fill();
-    }
-    ctx.restore();
+    }    ctx.restore();
   }
 
-  function drawPickup(ctx, k) {
-    const bob = Math.sin((k.t || 0) * 4) * 2;
+  function drawPickup(ctx, k) {    const bob = Math.sin((k.t || 0) * 4) * 2;
     if (k.type === 'gear') {
       drawGearItem(ctx, k.item.kind, k.x, k.y + bob, 1);
       return;
@@ -2061,8 +2139,9 @@
   function drawPlayer(ctx, p) {
     const x = p.x, y = p.y;
     const flash = p.flash > 0;
-    const alpha = p.invuln > 0 && p.state !== 'roll' ? (0.55 + 0.45 * Math.sin(G.t * 40)) : 1;
-    ctx.save(); ctx.globalAlpha = alpha * (G.mode === 'dying' ? 0.2 : 1);
+    const dying = G.mode === 'dying';
+    const alpha = (p.invuln > 0 && p.state !== 'roll' ? (0.55 + 0.45 * Math.sin(G.t * 40)) : 1) * (dying ? Math.max(0, 0.8 - (G.dieT || 0) * 0.55) : 1);
+    ctx.save(); ctx.globalAlpha = alpha;
     // ember light pooled on the floor under the hull
     const halo = ctx.createRadialGradient(x, y - 4, 4, x, y - 4, 92);
     halo.addColorStop(0, 'rgba(255,150,60,.18)'); halo.addColorStop(1, 'rgba(255,120,40,0)');
@@ -2079,6 +2158,23 @@
       ctx.beginPath(); ctx.ellipse(x, y - 22, 29, 34, 0, 0, 6.3); ctx.stroke();
       ctx.restore();
     }
+    // wearing a hull (0.2 hull-swap): the Ironbound's body carries the ember for the rest of the run
+    const hull = (G.run && G.run.hull && G.mode !== 'forge' && G.mode !== 'quench') ? D.hulls[G.run.hull] : null;
+    if (hull && p.state !== 'roll' && !dying) {
+      ctx.save(); ctx.translate(x, y);
+      ctx.scale(p.face, 1);
+      const bobH = Math.sin(G.t * 3) * 1.2;
+      ctx.translate(0, bobH);
+      const st = p.state === 'attack' ? (p.t < (p.swingDef ? p.swingDef.windup : 0) ? 'windup' : 'strike') : 'chase';
+      const kH = p.state === 'attack' && p.swingDef ? (p.t < p.swingDef.windup ? clamp(p.t / p.swingDef.windup, 0, 1) : clamp((p.t - p.swingDef.windup) / Math.max(0.06, p.swingDef.active), 0, 1)) : 0;
+      drawEnemyShape(ctx, G.run.hull, st, flash, kH, p.swingDef && p.swingDef.hullAtk);
+      // the ember burning behind the breastplate
+      const eg = ctx.createRadialGradient(4, -46, 2, 4, -46, hull.emberR || 30);
+      eg.addColorStop(0, 'rgba(255,246,214,.95)'); eg.addColorStop(0.4, 'rgba(255,150,60,.55)'); eg.addColorStop(1, 'rgba(255,140,50,0)');
+      ctx.fillStyle = eg; ctx.beginPath(); ctx.arc(4, -46, hull.emberR || 30, 0, 6.3); ctx.fill();
+      ctx.restore();
+      ctx.restore(); return;
+    }
     if (p.state === 'roll') {
       const k = p.t / 0.26;
       ctx.translate(x, y - 16); ctx.rotate(p.rollDir * k * Math.PI * 2);
@@ -2091,28 +2187,63 @@
       ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(0, 0, 13, 0, 6.3); ctx.fill();
       ctx.restore(); return;
     }
+    // ---- pose: anticipation (coil back, crouch) -> swing (whip forward, lunge) -> follow-through (settle)
+    const run = Math.abs(p.vx) > 60 && p.onGround;
+    let bob = run ? Math.sin(G.t * 22) * 1.6 : Math.sin(G.t * 2.4) * 0.8;
+    let lean = run ? clamp(p.vx * 0.00035, -0.12, 0.12) : clamp(p.vx * 0.0006, -0.06, 0.06);
+    let crouch = 0, sx = 1, sy = 1, legF = 0, legB = 0, liftF = 0, liftB = 0, coatLift = 0, wa = 0.62, weaponOut = 1;
+    let stride = run ? Math.sin(G.t * 22) * 7 : 0;
+    const air = !p.onGround && !dying;
+    if (air) {
+      bob = 0; stride = 0;
+      if (p.vy < 0) { sy = 1.06; sx = 0.96; legF = 3; liftF = 8; legB = -4; liftB = 4; coatLift = -7; }
+      else { sy = 0.98; sx = 1.03; legF = 5; liftF = 1; legB = -5; liftB = 2; coatLift = 8; }
+    }
+    const landK = clamp((p.landT || 0) / 0.14, 0, 1);
+    if (landK > 0 && p.onGround && !dying) { sy *= 1 - 0.17 * landK; sx *= 1 + 0.13 * landK; crouch += 5 * landK; liftF = 0; liftB = 0; }
+    const hurtK = p.flash > 0 && !dying ? clamp(p.flash / 0.25, 0, 1) : 0;
+    if (hurtK > 0) { lean -= 0.36 * hurtK; crouch += 2.5 * hurtK; sx *= 1 - 0.06 * hurtK; sy *= 1 - 0.04 * hurtK; wa = 0.62 + 0.7 * hurtK; }
+    if (dying) { const dk = clamp((G.dieT || 0) / 0.9, 0, 1); lean -= 0.9 * dk; crouch += 9 * dk; sy *= 1 - 0.2 * dk; coatLift = 10 * dk; wa = 1.2 * dk; weaponOut = 1 - dk; }
+    if (p.state === 'attack' && p.swingDef && !dying) {
+      const sd = p.swingDef, t = p.t;
+      if (t < sd.windup) {
+        const k = clamp(t / sd.windup, 0, 1), e = k * k * (3 - 2 * k);
+        lean = -0.26 * e; crouch += 4.5 * e; sy *= 1 - 0.06 * e; sx *= 1 + 0.03 * e;
+        wa = 0.62 - 2.75 * e;                       // drawn back and up over the shoulder
+      } else if (t < sd.windup + sd.active) {
+        const k = clamp((t - sd.windup) / sd.active, 0, 1), e = 1 - (1 - k) * (1 - k);
+        lean = -0.26 + 0.64 * e; crouch += 4.5 * (1 - e) - 2.5 * e; sy *= 1 - 0.06 + 0.13 * e; sx *= 1 + 0.03 + 0.07 * e;
+        wa = -2.13 + 2.95 * e;                      // whips through to forward-down
+      } else {
+        const k = clamp((t - sd.windup - sd.active) / Math.max(0.05, sd.recover), 0, 1), e = 1 - (1 - k) * (1 - k);
+        lean = 0.38 * (1 - e) + 0.06; crouch += 2.5 * (1 - e);
+        wa = 0.82 - 0.2 * e;                        // follow-through settles
+      }
+      if (sd.throw) { wa = t < sd.windup ? 0.1 - 0.8 * (t / sd.windup) : 0.1 + 0.9 * clamp((t - sd.windup) / 0.09, 0, 1); }
+    }
     ctx.translate(x, y);
     ctx.scale(p.face, 1);
-    const run = Math.abs(p.vx) > 60 && p.onGround;
-    const bob = run ? Math.sin(G.t * 22) * 1.6 : Math.sin(G.t * 2.4) * 0.8;
-    const lean = clamp(p.vx * 0.00035, -0.12, 0.12);
+    ctx.scale(sx, sy);
     ctx.rotate(lean);
+    ctx.translate(0, crouch);
     const coat = flash ? '#fff3d0' : '#e24c20';
     const coat2 = flash ? '#fff3d0' : '#ff8a3c';
     const bone = flash ? '#fff3d0' : '#f8efdc';
     const dark = flash ? '#fff3d0' : '#0f0d11';
-    // trailing scarf (movement read)
+    // trailing scarf (movement read: streams behind when running, lifts in the air)
     const sw = Math.sin(G.t * 8) * 4 + clamp(-(p.vx || 0) * 0.05, -11, 11);
     ctx.strokeStyle = coat2; ctx.lineWidth = 5; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(-6, -31 + bob); ctx.quadraticCurveTo(-18 + sw * 0.4, -30 + bob + 5, -27 + sw, -23 + bob + 7); ctx.stroke();
-    // legs
-    const stride = run ? Math.sin(G.t * 22) * 7 : 0;
+    ctx.beginPath(); ctx.moveTo(-6, -31 + bob); ctx.quadraticCurveTo(-18 + sw * 0.4, -30 + bob + 5, -27 + sw, -23 + bob + 7 + coatLift * 0.5); ctx.stroke();
+    // legs: back leg, then front leg (boots ride at the foot)
     ctx.fillStyle = dark;
-    ctx.fillRect(-9 - stride * 0.4, -15, 6.5, 15); ctx.fillRect(3 + stride * 0.4, -15, 6.5, 15);
-    ctx.fillStyle = bone; ctx.fillRect(-9 - stride * 0.4, -3, 6.5, 3); ctx.fillRect(3 + stride * 0.4, -3, 6.5, 3);
-    // coat
+    ctx.fillRect(-9 - stride * 0.4 + legB, -15, 6.5, 15 - liftB);
+    ctx.fillRect(3 + stride * 0.4 + legF, -15, 6.5, 15 - liftF);
+    ctx.fillStyle = bone;
+    ctx.fillRect(-9 - stride * 0.4 + legB, -3 - liftB, 6.5, 3); ctx.fillRect(3 + stride * 0.4 + legF, -3 - liftF, 6.5, 3);
+    // coat (the hem drags behind when airborne / leaning)
+    const hem = coatLift * 0.5 + lean * 16;
     ctx.fillStyle = coat;
-    ctx.beginPath(); ctx.moveTo(-13, -13 + bob); ctx.lineTo(13, -13 + bob); ctx.lineTo(11, -33 + bob); ctx.lineTo(-10, -33 + bob); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-13 - hem * 0.25, -13 + bob); ctx.lineTo(13, -13 + bob); ctx.lineTo(11, -33 + bob); ctx.lineTo(-10, -33 + bob); ctx.closePath(); ctx.fill();
     // lit side of the coat
     ctx.fillStyle = coat2;
     ctx.beginPath(); ctx.moveTo(4, -13 + bob); ctx.lineTo(13, -13 + bob); ctx.lineTo(11, -33 + bob); ctx.lineTo(6, -33 + bob); ctx.closePath(); ctx.fill();
@@ -2158,8 +2289,8 @@
       ctx.restore();
       ctx.fillStyle = 'rgba(255,214,150,' + (0.35 + 0.2 * Math.sin(G.t * 9)) + ')'; ctx.beginPath(); ctx.arc(-8, -14 + bob, 3, 0, 6.3); ctx.fill();
     }
-    // weapon / swoosh
-    if (p.state === 'attack' && p.swingDef) {
+    // swing swoosh (behind the blade), sized by the weapon's real reach
+    if (p.state === 'attack' && p.swingDef && !p.swingDef.throw) {
       const sd = p.swingDef, t = p.t;
       const cy = -26 + bob;
       const reach = (sd.reach || 80) * reachMul();
@@ -2176,28 +2307,106 @@
         ctx.strokeStyle = 'rgba(255,250,232,' + (0.4 + 0.45 * k) + ')'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(0, cy, 20 + 6 * k, -1.2, -0.3); ctx.stroke();
       }
-      // blade in hand
-      ctx.strokeStyle = '#e8e0cf'; ctx.lineWidth = 3.2; ctx.lineCap = 'butt';
-      ctx.beginPath(); ctx.moveTo(6, cy + 2); ctx.lineTo(6 + 21, cy - 12 + (t < sd.windup ? -10 : 10)); ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,170,90,.55)'; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(6, cy + 2); ctx.lineTo(6 + 21, cy - 12 + (t < sd.windup ? -10 : 10)); ctx.stroke();
+    }
+    // ---- the arm and the weapon actually in hand (forge: home, hands empty)
+    if (G.run && G.mode !== 'forge' && G.mode !== 'lift' && weaponOut > 0.05) {
+      const w = curWeapon();
+      const shx = 5, shy = -30 + bob;
+      const ax = shx + Math.cos(wa) * 14, ay = shy + Math.sin(wa) * 14;
+      ctx.globalAlpha = alpha * weaponOut;
+      ctx.strokeStyle = flash ? '#fff3d0' : '#c2421c'; ctx.lineWidth = 5.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(shx, shy); ctx.lineTo(ax, ay); ctx.stroke();
+      ctx.fillStyle = bone; ctx.beginPath(); ctx.arc(ax, ay, 3, 0, 6.3); ctx.fill();
+      ctx.save(); ctx.translate(ax, ay); ctx.rotate(wa);
+      drawHeldWeapon(ctx, w.ref, flash);
+      ctx.restore();
+      ctx.globalAlpha = alpha;
     }
     ctx.restore();
+  }
+
+  // the weapon in the hero's hand, drawn along +x from the grip — one silhouette per weapon in data.js
+  function drawHeldWeapon(ctx, ref, flash) {
+    const steel = flash ? '#fff3d0' : '#e8e0cf', steel2 = flash ? '#fff3d0' : '#a89b82', haft = flash ? '#fff3d0' : '#6e4c2c';
+    const emberC = flash ? '#fff3d0' : '#ff9a3a';
+    if (ref === 'hook') {
+      ctx.fillStyle = haft; ctx.fillRect(-4, -2, 18, 4);
+      ctx.strokeStyle = steel; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(26, -8); ctx.quadraticCurveTo(36, -10, 34, 2); ctx.quadraticCurveTo(32, 9, 25, 6); ctx.stroke();
+      ctx.fillStyle = emberC; ctx.beginPath(); ctx.arc(25.5, 5.5, 2.2, 0, 6.3); ctx.fill();
+    } else if (ref === 'hatchet') {
+      ctx.fillStyle = haft; ctx.fillRect(-2, -2, 24, 4);
+      ctx.fillStyle = steel; ctx.beginPath(); ctx.moveTo(16, -2); ctx.lineTo(25, -13); ctx.lineTo(33, -11); ctx.quadraticCurveTo(36, -2, 31, 6); ctx.lineTo(24, 3); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = steel2; ctx.beginPath(); ctx.moveTo(31, -10); ctx.quadraticCurveTo(36, -2, 31, 6); ctx.lineTo(28.5, 4.5); ctx.quadraticCurveTo(32, -1, 28.5, -8.5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = emberC; ctx.fillRect(26, -2, 3, 3);
+    } else if (ref === 'mace') {
+      ctx.fillStyle = haft; ctx.fillRect(-4, -2.2, 34, 4.4);
+      ctx.strokeStyle = steel2; ctx.lineWidth = 1.6;
+      for (let i = 0; i < 6; i++) { const a = i * 1.047; ctx.beginPath(); ctx.moveTo(36 + Math.cos(a) * 6, Math.sin(a) * 6); ctx.lineTo(36 + Math.cos(a) * 11.5, Math.sin(a) * 11.5); ctx.stroke(); }
+      ctx.fillStyle = steel2; ctx.beginPath(); ctx.arc(36, 0, 8, 0, 6.3); ctx.fill();
+      ctx.fillStyle = steel; ctx.beginPath(); ctx.arc(36, 0, 5.4, 0, 6.3); ctx.fill();
+      ctx.fillStyle = emberC; ctx.beginPath(); ctx.arc(36, 0, 2.2, 0, 6.3); ctx.fill();
+    } else if (ref === 'twinfang') {
+      for (let s = -1; s <= 1; s += 2) {
+        ctx.save(); ctx.rotate(s * 0.2);
+        ctx.fillStyle = haft; ctx.fillRect(-3, -1.6, 8, 3.2);
+        ctx.fillStyle = steel; ctx.beginPath(); ctx.moveTo(5, -3); ctx.lineTo(30, 0); ctx.lineTo(5, 3.2); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = emberC; ctx.fillRect(8, -0.8, 12, 1.6);
+        ctx.restore();
+      }
+    } else if (ref === 'flail') {
+      ctx.fillStyle = haft; ctx.fillRect(-4, -2.2, 20, 4.4);
+      ctx.strokeStyle = steel2; ctx.lineWidth = 1.6; ctx.setLineDash([3, 2.4]);
+      ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(40, 4); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = steel2; ctx.beginPath(); ctx.arc(44, 4.6, 6.5, 0, 6.3); ctx.fill();
+      ctx.fillStyle = emberC; ctx.beginPath(); ctx.arc(44, 4.6, 2.4, 0, 6.3); ctx.fill();
+    } else if (ref === 'pike') {
+      ctx.fillStyle = haft; ctx.fillRect(-14, -1.8, 58, 3.6);
+      ctx.fillStyle = steel; ctx.beginPath(); ctx.moveTo(44, -5); ctx.lineTo(64, 0); ctx.lineTo(44, 5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = steel2; ctx.fillRect(42, -4.5, 3, 9);
+      ctx.fillStyle = emberC; ctx.fillRect(40, -1, 4, 2);
+    } else if (ref === 'emberbow') {
+      ctx.strokeStyle = haft; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(6, -16); ctx.quadraticCurveTo(-10, 0, 6, 16); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,220,160,.7)'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(6, -16); ctx.lineTo(6, 16); ctx.stroke();
+      ctx.strokeStyle = flash ? '#fff3d0' : '#ffb347'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(30, 0); ctx.stroke();
+      ctx.fillStyle = flash ? '#fff3d0' : '#ffe6b0'; ctx.beginPath(); ctx.moveTo(30, -3); ctx.lineTo(36, 0); ctx.lineTo(30, 3); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,150,60,.5)'; ctx.beginPath(); ctx.arc(12, 0, 5, 0, 6.3); ctx.fill();
+    } else {
+      // cleaver (and anything new added later without its own silhouette)
+      ctx.fillStyle = haft; ctx.fillRect(-4, -2, 12, 4);
+      ctx.fillStyle = steel; ctx.beginPath(); ctx.moveTo(8, -2); ctx.lineTo(38, -7); ctx.lineTo(44, -2); ctx.lineTo(42, 4); ctx.lineTo(20, 5); ctx.lineTo(8, 3); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = steel2; ctx.fillRect(8, 1.5, 32, 1.6);
+      ctx.fillStyle = emberC; ctx.fillRect(40, -5.5, 4, 8);
+    }
   }
 
   // ---- enemy art: cold slate bodies, each with its own hot accent so it reads at a glance
   // the enemy bodies in local coords (origin at the feet, facing right) — shared by the sim's drawEnemy
   // and the station sheets' portraits so the Ledger and the Quench show the real creatures
-  function drawEnemyShape(ctx, type, state, flash) {
+  // k = 0..1 progress through the wind-up / the blow (poses coil then whip); hint = which attack it is winding
+  function drawEnemyShape(ctx, type, state, flash, k, hint) {
     const body = flash ? '#fff3d0' : '#22313e';
     const body2 = flash ? '#fff3d0' : '#31465a';
+    k = k == null ? 0 : k;
+    const wind = state === 'windup', blow = state === 'strike', stag = state === 'stagger', rec = state === 'recover', broken = state === 'broken';
+    ctx.save();
     if (type === 'scrap') {
+      // coil back before the swing, lean into it, recoil off a hit, kneel when broken
+      let rot = 0, px = 0, sy = 1, sx = 1, sw = -0.2;
+      if (wind) { rot = -0.15 * k; px = -3 * k; sy = 1 - 0.09 * k; sx = 1 - 0.03 * k; sw = -0.35 - 1.05 * k; }
+      else if (blow) { rot = 0.22; px = 3; sy = 0.95; sw = 1.05; }
+      else if (rec) { rot = 0.09; sw = 0.55; }
+      else if (stag) { rot = -0.24; px = -4; sw = 0.1; }
+      else if (broken) { sy = 0.82; sx = 1.06; sw = 1.32; }
+      ctx.translate(px, 0); ctx.rotate(rot); ctx.scale(sx, sy);
       ctx.fillStyle = body;
       ctx.fillRect(-9, -14, 6, 14); ctx.fillRect(3, -14, 6, 14);
       ctx.fillStyle = body2;
       ctx.beginPath(); ctx.moveTo(-11, -12); ctx.lineTo(11, -12); ctx.lineTo(8, -36); ctx.lineTo(-8, -36); ctx.closePath(); ctx.fill();
       ctx.fillStyle = 'rgba(150,190,210,.14)'; ctx.fillRect(-9, -34, 16, 2);            // cold rim
-      const sw = state === 'windup' ? -0.9 : state === 'strike' ? 0.9 : -0.2;
       ctx.save(); ctx.translate(8, -32); ctx.rotate(sw);
       ctx.fillStyle = body2; ctx.fillRect(0, -4, 8, 26);
       ctx.fillStyle = '#8a5730'; ctx.fillRect(2, 20, 16, 8);                               // rusted club
@@ -2208,32 +2417,61 @@
       ctx.beginPath(); ctx.arc(3, -42, 7.2, -2.6, -0.7); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-10, -35.5); ctx.lineTo(8.5, -36.5); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-11, -11); ctx.lineTo(-11, -34); ctx.stroke();               // lit back edge
-      ctx.fillStyle = 'rgba(255,233,192,.95)'; ctx.fillRect(5, -44.4, 5, 2.6);              // bone eye-light
-      ctx.fillStyle = 'rgba(255,233,192,.28)'; ctx.beginPath(); ctx.arc(8, -43.4, 6, 0, 6.3); ctx.fill();
+      const eye = broken ? 0.45 : 1;
+      ctx.fillStyle = 'rgba(255,233,192,' + (0.95 * eye) + ')'; ctx.fillRect(5, -44.4, 5, 2.6);              // bone eye-light
+      ctx.fillStyle = 'rgba(255,233,192,' + (0.28 * eye) + ')'; ctx.beginPath(); ctx.arc(8, -43.4, 6, 0, 6.3); ctx.fill();
     } else if (type === 'spitter') {
+      // swells as it gathers, lips its shot, recoils on the blow
+      let sx = 1, sy = 1, rot = 0;
+      if (wind) { sx = 1 + 0.11 * k; sy = 1 + 0.13 * k; }
+      else if (blow) { sx = 0.9; sy = 1.12; }
+      else if (rec) { sx = 0.97; sy = 1.03; }
+      else if (stag) { sx = 1.1; sy = 0.9; }
+      else if (broken) { sx = 1.12; sy = 0.8; }
+      ctx.rotate(rot); ctx.scale(sx, sy);
       ctx.fillStyle = body;
       ctx.beginPath(); ctx.ellipse(0, -20, 16, 20, 0, 0, 6.3); ctx.fill();
       ctx.fillStyle = body2; ctx.beginPath(); ctx.ellipse(2, -14, 10, 12, 0, 0, 6.3); ctx.fill();
       ctx.strokeStyle = 'rgba(196,255,130,.8)'; ctx.lineWidth = 2.2;
       ctx.beginPath(); ctx.ellipse(0, -20, 16, 20, 0, -2.4, -0.7); ctx.stroke();
-      const glow = flash ? 1 : (state === 'windup' ? 0.55 + 0.45 * Math.sin(G.t * 30) : 0.6);
+      // gathered glow: a hot knot at the mouth while it gathers
+      const glow = flash ? 1 : (wind ? 0.55 + 0.45 * Math.sin(G.t * 30) : blow ? 1.2 : rec ? 0.3 : 0.6);
       const gg = ctx.createRadialGradient(7, -26, 1, 7, -26, 15);
-      gg.addColorStop(0, 'rgba(214,255,150,' + (0.95 * glow) + ')'); gg.addColorStop(0.45, 'rgba(150,240,80,' + (0.55 * glow) + ')'); gg.addColorStop(1, 'rgba(120,220,60,0)');
+      gg.addColorStop(0, 'rgba(214,255,150,' + Math.min(1, 0.95 * glow) + ')'); gg.addColorStop(0.45, 'rgba(150,240,80,' + (0.55 * glow) + ')'); gg.addColorStop(1, 'rgba(120,220,60,0)');
       ctx.fillStyle = gg; ctx.beginPath(); ctx.ellipse(7, -26, 13, 15, 0, 0, 6.3); ctx.fill();
-      ctx.fillStyle = '#e8ffc0'; ctx.beginPath(); ctx.arc(7, -26, 3.4, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#e8ffc0'; ctx.beginPath(); ctx.arc(7, -26, 3.4 + (wind ? 1.6 * k : 0), 0, 6.3); ctx.fill();
     } else if (type === 'hound') {
+      // haunches down and spine bared -> stretched flat for the lunge
+      let sx = 1, sy = 1, rot = 0, px = 0, spike = 35;
+      if (wind) { sx = 1 + 0.05 * k; sy = 1 - 0.17 * k; rot = 0.07 * k; px = -4 * k; spike = 35 + 9 * k; }
+      else if (blow) { sx = 1.24; sy = 0.8; px = 6; rot = 0.02; spike = 30; }
+      else if (rec) { sx = 1.06; sy = 0.96; }
+      else if (stag) { rot = -0.28; px = -5; spike = 30; }
+      ctx.translate(px, 0); ctx.rotate(rot); ctx.scale(sx, sy);
       ctx.fillStyle = body;
       ctx.beginPath(); ctx.ellipse(0, -13, 20, 12, 0, 0, 6.3); ctx.fill();
       ctx.beginPath(); ctx.moveTo(12, -18); ctx.lineTo(25, -27); ctx.lineTo(21, -10); ctx.closePath(); ctx.fill();
       ctx.strokeStyle = 'rgba(255,196,150,.82)'; ctx.lineWidth = 2.2;
       ctx.beginPath(); ctx.ellipse(0, -13, 20, 12, 0, -2.6, -0.6); ctx.stroke();
-      // hot spine, brighter when it is about to lunge
-      const lit = state === 'windup' ? 1 : 0.72;
+      // hot spine, brighter and longer when it is about to lunge
+      const lit = wind ? 1 : 0.72;
       ctx.fillStyle = 'rgba(255,106,58,' + lit + ')';
-      for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * 7 - 3, -22); ctx.lineTo(i * 7, -35); ctx.lineTo(i * 7 + 3, -22); ctx.closePath(); ctx.fill(); }
+      for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * 7 - 3, -22); ctx.lineTo(i * 7, -spike); ctx.lineTo(i * 7 + 3, -22); ctx.closePath(); ctx.fill(); }
       ctx.fillStyle = 'rgba(255,220,180,.9)'; ctx.fillRect(18, -23, 5, 2.8);
       ctx.fillStyle = 'rgba(255,180,110,.35)'; ctx.beginPath(); ctx.arc(21, -22, 7, 0, 6.3); ctx.fill();
     } else if (type === 'ironbound') {
+      // the big arm goes overhead (slam / cleave) or tucks for the charge; it settles onto one knee when broken
+      let rot = 0, px = 0, sy = 1, sx = 1, sw = -0.25;
+      if (wind) {
+        if (hint === 'charge') { rot = 0.1 * k; sy = 1 - 0.09 * k; sx = 1 + 0.05 * k; sw = -0.25 - 0.65 * k; }
+        else { rot = -0.07 * k; sy = 1 - 0.03 * k; sw = -0.25 - 1.65 * k; }
+      } else if (blow) {
+        if (hint === 'charge') { rot = 0.2; sx = 1.08; sy = 0.94; px = 3; sw = -0.1; }
+        else { rot = 0.15; px = 3; sy = 0.97; sw = 1.05; }
+      } else if (rec) { rot = 0.05; sw = 0.35; }
+      else if (stag) { rot = -0.05; px = -3; sw = -0.5; }
+      else if (broken) { sy = 0.78; sx = 1.08; rot = 0.07; sw = 1.25; }
+      ctx.translate(px, 0); ctx.rotate(rot); ctx.scale(sx, sy);
       ctx.fillStyle = body;
       ctx.fillRect(-20, -26, 14, 26); ctx.fillRect(8, -26, 14, 26);
       ctx.fillStyle = body2;
@@ -2246,15 +2484,14 @@
       ctx.strokeStyle = '#33485a'; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.moveTo(-22, -48); ctx.lineTo(24, -48); ctx.moveTo(0, -64); ctx.lineTo(0, -24); ctx.stroke();
       // molten seams in the plating
-      ctx.strokeStyle = 'rgba(255,140,50,' + (state === 'windup' ? 0.9 : 0.5) + ')'; ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(255,140,50,' + (wind ? 0.9 : broken ? 0.25 : 0.5) + ')'; ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.moveTo(-16, -56); ctx.lineTo(-8, -50); ctx.lineTo(-14, -40); ctx.moveTo(14, -60); ctx.lineTo(8, -52); ctx.stroke();
       // furnace chest
-      const gg = ctx.createRadialGradient(4, -46, 2, 4, -46, 28);
-      gg.addColorStop(0, 'rgba(255,232,170,' + (state === 'windup' ? 1 : 0.8) + ')'); gg.addColorStop(0.42, 'rgba(255,116,44,.5)'); gg.addColorStop(1, 'rgba(255,110,40,0)');
-      ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(4, -46, 28, 0, 6.3); ctx.fill();
-      ctx.fillStyle = '#fff3d6'; ctx.fillRect(2, -77.6, 5.4, 3.2); ctx.fillRect(10, -77.6, 4.2, 3.2);
+      const cg = ctx.createRadialGradient(4, -46, 2, 4, -46, 28);
+      cg.addColorStop(0, 'rgba(255,232,170,' + (wind ? 1 : broken ? 0.35 : 0.8) + ')'); cg.addColorStop(0.42, 'rgba(255,116,44,.5)'); cg.addColorStop(1, 'rgba(255,110,40,0)');
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(4, -46, 28, 0, 6.3); ctx.fill();
+      ctx.fillStyle = broken ? 'rgba(255,243,214,.4)' : '#fff3d6'; ctx.fillRect(2, -77.6, 5.4, 3.2); ctx.fillRect(10, -77.6, 4.2, 3.2);
       // big arm
-      const sw = state === 'windup' ? -1.1 : state === 'strike' ? 1.0 : -0.25;
       ctx.save(); ctx.translate(22, -58); ctx.rotate(sw);
       ctx.fillStyle = body; ctx.fillRect(0, -6, 14, 46);
       ctx.fillStyle = '#2a3c4c'; ctx.fillRect(-4, 36, 28, 14);
@@ -2263,6 +2500,7 @@
     } else {
       ctx.fillStyle = body; ctx.fillRect(-e.w / 2, -e.h, e.w, e.h);
     }
+    ctx.restore();
   }
 
   function drawEnemy(ctx, e) {
@@ -2275,22 +2513,24 @@
     // telegraph behind body
     if (e.state === 'windup' && e.atk) drawTell(ctx, e);
     const flash = e.flash > 0;
-    const body = flash ? '#fff3d0' : '#22313e';
-    const body2 = flash ? '#fff3d0' : '#31465a';
     const bob = (e.state === 'chase' || e.state === 'recover') ? Math.sin(G.t * 6 + e.id) * 1.1 : 0;
     // per-type accent colour
-    const accent = e.type === 'spitter' ? '#b6ff6a' : e.type === 'hound' ? '#ff6a3a' : e.type === 'ironbound' ? '#ff9a3a' : '#ffe9c0';
+    const accRGB = ({ scrap: '255,233,192', spitter: '182,255,106', hound: '255,106,58', ironbound: '255,154,58' })[e.type] || '255,206,140';
     if (!dying) {
-      const accRGB = ({ scrap: '255,233,192', spitter: '182,255,106', hound: '255,106,58', ironbound: '255,154,58' })[e.type] || '255,206,140';
       const gr = e.h * 1.25 + 20, gy = y - e.h * 0.55;
       const g0 = ctx.createRadialGradient(x, gy, 4, x, gy, gr);
-      const a0 = e.state === 'windup' ? 0.36 : 0.22;
+      const a0 = e.state === 'windup' ? 0.36 : e.state === 'broken' ? 0.12 : 0.22;
       g0.addColorStop(0, 'rgba(' + accRGB + ',' + a0 + ')'); g0.addColorStop(1, 'rgba(' + accRGB + ',0)');
       ctx.fillStyle = g0; ctx.beginPath(); ctx.arc(x, gy, gr, 0, 6.3); ctx.fill();
     }
+    let pk = 0;
+    if (e.state === 'windup' && e.atk) pk = clamp(e.t / e.atk.windup, 0, 1);
+    else if (e.state === 'strike') pk = 1;
     ctx.translate(x, y + bob);
     ctx.scale(e.face, 1);
-    drawEnemyShape(ctx, e.type, e.state, flash);
+    // a fresh hit squashes the body for a beat
+    if (flash && !dying) { ctx.scale(1.06, 0.94); }
+    drawEnemyShape(ctx, e.type, e.state, flash, pk, e.atkId);
     ctx.restore();
 
     // hp bar for elite or recently damaged
