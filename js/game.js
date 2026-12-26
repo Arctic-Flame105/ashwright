@@ -118,7 +118,7 @@
     const run = {
       seed: U.newSeed(), depth: 0, rooms: null, roomIdx: 0, t: 0, unbroken: true, afterburnT: 0,
       hp: D.START_HP, maxhp: D.START_HP, sparks: 0, cindersHeld: 0, carried: null, kills: 0,
-      weapons: [G.startWeapon], curW: 0, skill: G.startSkill, masks: [], skillCD: 0, wb: 0,
+      weapons: [G.startWeapon], curW: 0, skill: G.startSkill, masks: [], skillCD: 0, wb: 0, hull: null,
       newAttacks: {}, seenEnemy: {}
     };
     G.run = run;
@@ -388,7 +388,9 @@
     AW.sfx('chest');
   };
   G.swapWeapon = function () {
-    const run = G.run; if (!run || run.weapons.length < 2) return;
+    const run = G.run; if (!run) return;
+    if (hullDef()) { toast('Both hands on the hull'); return; }
+    if (run.weapons.length < 2) return;
     run.curW = (run.curW + 1) % run.weapons.length;
     AW.sfx('ui'); toast(D.weapons[run.weapons[run.curW]].name);
   };
@@ -501,11 +503,19 @@
     } else if (p.state === 'attack') {
       updateAttack(dt, p);
     } else {
-      const target = mx * SPEED * (hasMask('sprint') ? 1.2 : 1), acc = p.onGround ? 2600 : 1500;
+      const hull = hullDef();
+      const target = mx * SPEED * (hasMask('sprint') ? 1.2 : 1) * (hull ? hull.speedMul : 1), acc = p.onGround ? 2600 : 1500;
       p.vx += clamp(target - p.vx, -acc * dt, acc * dt);
       if (Math.abs(mx) > 0.25) p.face = sgn(mx);
-      if (combat && (p.bufAtk > 0 || In.held.attack)) {
-        p.bufAtk = 0;
+      // 0.2 hull-swap: at a kneeling elite, STRIKE is the grab (hold to wear it), not a swing
+      const brk = combat && G.mode === 'run' ? brokenNear(p) : null;
+      if (brk) {
+        if (In.held.attack || p.bufAtk > 0) {
+          p.bufAtk = 0; p.hullT += dt;
+          if (p.hullT >= 0.45) { p.hullT = 0; G.wearHull(brk); }
+        } else p.hullT = Math.max(0, p.hullT - dt * 2);
+      } else if (combat && (p.bufAtk > 0 || In.held.attack)) {
+        p.bufAtk = 0; p.hullT = 0;
         startSwing(p.comboT > 0 && p.comboNext ? p.comboNext : 0, p);
       } else if (combat && (p.bufRoll > 0 || In.held.roll) && p.rollCD <= 0) {
         p.bufRoll = 0; startRoll(p);
@@ -576,7 +586,37 @@
   }
 
   // ---------------------------------------------------------------- player combat
-  function curWeapon() { const run = G.run; const ref = (run && run.weapons[run.curW]) || 'cleaver'; return { ref: ref, def: D.weapons[ref] }; }
+  function curWeapon() {
+    const run = G.run;
+    if (run && run.hull && D.hulls[run.hull]) return { ref: run.hull, def: D.hulls[run.hull], hull: true };
+    const ref = (run && run.weapons[run.curW]) || 'cleaver';
+    return { ref: ref, def: D.weapons[ref] };
+  }
+  function hullDef() { const run = G.run; return (run && run.hull && D.hulls[run.hull]) || null; }
+  // a kneeling elite you could wear (within arm's reach on the same floor)
+  function brokenNear(p) {
+    let best = null, bd = 104;
+    for (const e of G.enemies) { if (e.state !== 'broken') continue; const d = Math.abs(e.x - p.x); if (d < bd && Math.abs(e.y - p.y) < 50) { bd = d; best = e; } }
+    return best;
+  }
+  // 0.2 hull-swap: you let go of your own hull and wear the beaten elite's for the rest of the run
+  G.wearHull = function (e) {
+    const run = G.run, p = G.player; if (!run || !e || e.state !== 'broken') return;
+    const id = e.type, h = D.hulls && D.hulls[id]; if (!h) return;
+    if (run.hull) { toast('You already wear a hull'); return; }
+    e.broken = false;
+    killEnemy(e, p);                             // a kill like any other: sparks, cinders, the blueprint roll
+    run.hull = id;
+    run.maxhp = h.hp;
+    run.hp = Math.min(run.maxhp, run.hp + (h.heal || 0));
+    p.hp = run.hp;
+    p.state = 'idle'; p.t = 0; p.swingDef = null; p.vy = 0; p.hullT = 0;
+    hitstop(0.12); shake(12); G.screenFlash = 0.22;
+    burst(p.x, p.y - 30, 30, '#ffb347', 320); ringFx(p.x, p.y - 16, 62, '#ff9a3a');
+    burst(p.x, p.y - 20, 12, '#fff3d0', 180);
+    AW.sfx('slam'); AW.sfx('unlock');
+    toast('You wear the Ironbound — ' + h.name);
+  };
   function reachMul() { return hasMask('longarm') ? 1.22 : 1; }
   function dmgMul() { return (1 + 0.15 * ((G.run && G.run.wb) || 0)) * (hasMask('glass') ? 1.3 : 1); }
 
@@ -694,7 +734,14 @@
     if (!isSkill && p && hasMask('afterburn') && G.run && G.run.afterburnT > 0) { crit = true; G.run.afterburnT = 0; }
     const d = Math.round(dmg * (crit ? 2 : 1));
     e.hp -= d; e.flash = 0.13; e.hpShow = 1;
-    if (!e.def.poise) { e.state = 'stagger'; e.t = 0; e.staggerT = stagger ? 0.34 : 0.2; e.vx = dir * (knock || 100); e.atk = null; }
+    // 0.2 hull-swap: an elite in its last 15% goes down on one knee instead of dying — the hull is on offer
+    if (e.def.elite && e.hp > 0 && e.hp <= e.maxhp * 0.15 && !e.broken && !e.wasBroken && G.mode === 'run' && G.run && !G.run.hull && D.hulls && D.hulls[e.type]) {
+      e.broken = true; e.wasBroken = true; e.state = 'broken'; e.t = 0; e.atk = null; e.atkId = null; e.vx = 0;
+      toast('It is on one knee — hold STRIKE to wear its hull');
+      AW.sfx('bell'); shake(6);
+    }
+    if (e.state === 'broken') { /* kneeling: no stagger, no knockback, it is not going anywhere */ }
+    else if (!e.def.poise) { e.state = 'stagger'; e.t = 0; e.staggerT = stagger ? 0.34 : 0.2; e.vx = dir * (knock || 100); e.atk = null; }
     else { e.vx += dir * (knock || 100) * 0.16; }
     if (p && pull) p.vx += p.face * pull * 1.7;
     hitstop(crit ? 0.09 : 0.05); shake(crit ? 7 : 3.5);
@@ -919,6 +966,7 @@
     e.t += dt; e.flash = Math.max(0, e.flash - dt); e.cd = Math.max(0, e.cd - dt);
     if (e.hpShow > 0) e.hpShow = Math.max(0, e.hpShow - dt * 0.6);
     if (e.state === 'dead') { e.y = e.y; return; }
+    if (e.state === 'broken') { e.vx = 0; e.face = sgn(p.x - e.x) || e.face; return; }
     const dx = p.x - e.x, adx = Math.abs(dx), dir = sgn(dx) || 1;
 
     if (e.state === 'stagger') {
@@ -1828,6 +1876,24 @@
     }
   }
 
+  // a kneeling elite: the hull-swap prompt sits over its body, the grab fills a bar under it
+  function drawHullPrompt(ctx, e) {
+    const p = G.player || {};
+    const near = Math.abs((p.x || 0) - e.x) < 104;
+    const k = clamp((p.hullT || 0) / 0.45, 0, 1);
+    const cy = e.y - e.h - 46;
+    // soft pulsing halo so the kneeling elite reads even behind the plate
+    if (near && (G.t % 0.9) < 0.6) {
+      const g0 = ctx.createRadialGradient(e.x, e.y - e.h * 0.4, 6, e.x, e.y - e.h * 0.4, 86);
+      g0.addColorStop(0, 'rgba(255,206,140,' + (0.10 + 0.24 * k) + ')'); g0.addColorStop(1, 'rgba(255,150,60,0)');
+      ctx.fillStyle = g0; ctx.beginPath(); ctx.arc(e.x, e.y - e.h * 0.4, 86, 0, 6.3); ctx.fill();
+    }
+    drawInfoPlate(ctx, 'THE HULL IS GIVING', near ? 'Hold STRIKE to wear it \u00b7 or strike it down' : 'Walk up to it', e.x, cy);
+    const bw = 96, bx = clamp(e.x - bw / 2, 8, ROOM_W - bw - 8), by = cy + 3;
+    ctx.fillStyle = 'rgba(10,14,18,.85)'; roundRect(ctx, bx, by, bw, 5, 2.5); ctx.fill();
+    if (k > 0) { ctx.fillStyle = '#ffcf7a'; roundRect(ctx, bx, by, Math.max(3, bw * k), 5, 2.5); ctx.fill(); }
+  }
+
   function drawWorld(ctx) {
     const ash = G.mode === 'ash';
     drawBackdrop(ctx, ash ? 0.16 : 0.2);
@@ -1879,6 +1945,7 @@
       ctx.beginPath(); ctx.arc(q.x, q.y, q.size * (0.5 + a * 0.5), 0, 6.3); ctx.fill();
     }
     ctx.globalAlpha = 1;
+    for (const e of G.enemies) if (e.state === 'broken') drawHullPrompt(ctx, e);
     drawForeground(ctx);
     drawTexts(ctx);
     if (G.pickups.length) drawGearLabels(ctx);

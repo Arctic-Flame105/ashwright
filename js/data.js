@@ -128,6 +128,19 @@
       swiftroll: { name: 'Swift Roll', desc: 'Your roll recharges 35% faster.' }
     },
 
+    // ---------------- hulls (0.2 hull-swap): a beaten elite's body, worn for the rest of the run ----------------
+    hulls: {
+      ironbound: {
+        name: 'Ironbound Hull', kind: 'hull',
+        desc: 'Its arm, its plating, its furnace. Slow to wind up, and it ends things.',
+        hp: 190, heal: 60, speedMul: 0.86, emberR: 32,
+        combo: [
+          { windup: 0.28, active: 0.16, recover: 0.42, reach: 104, h: 88, dmg: 34, knock: 520, step: 26, stagger: true, hullAtk: 'slam' },
+          { windup: 0.34, active: 0.20, recover: 0.62, reach: 96, h: 84, dmg: 46, knock: 680, step: 92, stagger: true, hullAtk: 'charge' }
+        ]
+      }
+    },
+
     // ---------------- blueprints (found in the deep, delivered at an Ashwalk, smelted at the Anvil) ----------------
     blueprints: {
       bp_hook: { kind: 'weapon', ref: 'hook', cost: 14, carriers: ['scrap'], where: 'a Scrapwalker' },

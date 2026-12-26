@@ -636,6 +636,11 @@
   UI.onQuench = function () { setChrome(); UI.toast('Tap ☰ to leave the Quench'); };
 
   let lastHud = {};
+  // the weapon chip reads the hull while you are wearing one
+  function weaponLabel(run) {
+    if (run.hull && D.hulls && D.hulls[run.hull]) return D.hulls[run.hull].name;
+    return D.weapons[run.weapons[run.curW]].name + (run.weapons.length > 1 ? ' ⇄' : '');
+  }
   // explicit HUD updater (called every frame)
   function hud() {
     requestAnimationFrame(hud);
@@ -692,7 +697,7 @@
         if (lastHud.sk !== run.skill + '|' + ms) {
           lastHud.sk = run.skill + '|' + ms;
           el.skillLabel.textContent = D.skills[run.skill].name.split(' ')[0].toUpperCase();
-          if (el.weaponBtn) el.weaponBtn.textContent = D.weapons[run.weapons[run.curW]].name + (run.weapons.length > 1 ? ' ⇄' : '');
+          if (el.weaponBtn) el.weaponBtn.textContent = weaponLabel(run);
         }
         const cd = run.skillCD > 0 ? Math.ceil(run.skillCD) : 0;
         if (lastHud.cd !== cd) {
@@ -701,7 +706,7 @@
           else { el.skillcd.classList.remove('on'); el.btnSkill.classList.remove('dim'); }
         }
         // keep weapon label fresh after swaps
-        if (el.weaponBtn) { const wl = D.weapons[run.weapons[run.curW]].name + (run.weapons.length > 1 ? ' ⇄' : ''); if (lastHud.wl !== wl) { lastHud.wl = wl; el.weaponBtn.textContent = wl; } }
+        if (el.weaponBtn) { const wl = weaponLabel(run); if (lastHud.wl !== wl) { lastHud.wl = wl; el.weaponBtn.textContent = wl; } }
       }
     }
   }
