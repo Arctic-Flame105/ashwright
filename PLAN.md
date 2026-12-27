@@ -10,6 +10,8 @@ A touch-first, landscape-only browser action roguelite: you are an ember wearing
 
 Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not yet verified on a real iPhone.**
 
+**Design calls + polish (2026-12-26, `?v=20261226k`):** the four open 0.3 design calls were decided and landed in §12 — the Vats' elite Brute is now a bigger, 220 hp elite (not an 80 hp body), `run.t` is the whole run's clock with `run.floorT` behind the Swift vault, the Quench drills elites and the boss too, and the mask ceiling stays 3 because a two-floor run only passes two Ashwalks.
+
 **0.3 polish pass is in (2026-12-26, `?v=20261226j`):** a read-only review of what 0.3 landed, then the fixes in §11 — the Vats' elite Vat Brute was not an elite to the game (no guaranteed blueprint, no Coal, no bar), the boss's later-phase tells never reached their red peak, a locked Kiln opened on tap, fork rooms spawned the player inside a Scrapper's swing, the mid-run Ashwalk showed the wrong cinders, and the Lift sheet now fits at 844×390.
 
 **0.3 is in (2026-12-26):** two strata (**The Slagfields** → **The Cinder Vats**), the Lift's **Depth** row (descends only as deep as you have been), **route forks** (two doors, stand at one and STRIKE), the **mid-run Ashwalk** (mends, one mask), two new enemies (**Tarspitter**, **Vat Brute**) and the boss **The Slagheart** (3 phases, DOM boss bar). Built as batches C1–C6 in one pass — see §10.
@@ -156,7 +158,7 @@ Daily seeded run; outfits for the hull; a second skill slot; more enemies per st
 ## 7. Open questions for the owner
 
 - Names: weapon/skill/mask names were invented by the assistant — say which to rename.
-- A build with no mask slot? (Currently every run gets up to 3 masks, one per Ashwalk visit.)
+- A build with no mask slot? (Currently every run gets up to 3 masks, one per Ashwalk visit — a two-floor run reaches 2; the ceiling is for deeper runs.)
 - Is Heat as "0–5 difficulty toggles" the right shape, or do you want a single "deeper = harder" run that just keeps going?
 
 ## 8. Known rough edges
@@ -167,9 +169,9 @@ Daily seeded run; outfits for the hull; a second skill slot; more enemies per st
 - Sheet content is rebuilt with `innerHTML` on each re-render (fine for now; if a list ever gets long, restore scroll position like the Tiny Town notes say).
 - The Lift sheet fits the 374 px visible area at 844×390 (fresh, populated, all-smelted); on a smaller phone (≤780×360) it is ~8–22 px over and scrolls with the sticky lever still on screen. Watch it if a row is ever added.
 - A worn hull keeps your masks and skill; the two carried weapons are parked (swapping is disabled "Both hands on the hull") and come back if the run is abandoned. A worn hull does **not** carry between strata (the Vats start with it still on — it is run-wide, only masks/skill are re-offered).
-- The Vats' elite can be a **Vat Brute** (80 hp, `eliteCinder: 3` + guaranteed blueprint + Coal + elite bar, fixed in §11) — it still hits softer than the Ironbound; `elite: ['brute','ironbound']` is the first-pass pool. Elite is now a per-spawn flag (`e.elite`, set on the E anchor in `gen.js`), so a type that is an ordinary body in its own pool can stand as the elite.
-- A run's clock (`run.t`) resets at each stratum: the Swift vault and `bestTime` are per-stratum. If overall run time matters, add `run.totalT`.
-- The Quench sheet calls elites "too heavy", but the recap's **Drill it in the Quench** still starts a tank with whatever killed you, boss included (it runs clean; just inconsistent with the sheet).
+- The Vats' elite is an Ironbound or a **Vat Brute standing as the elite**: `eliteHp: 220` and `eliteScale: 1.15` in `data.js` make it a bigger, tougher body than the 80 hp brute in the pool, with `eliteCinder: 3`, guaranteed blueprint, Coal and its own bar (§12). Elite is a per-spawn flag (`e.elite`, set on the E anchor in `gen.js`), so a pooled type can stand as the elite.
+- A run has two clocks since §12: `run.t` is the whole run (HUD, recap, slate, `bestTime`); `run.floorT` is this floor and is what the Swift vault checks. The run slate shows the whole-run time — the Swift plate says "this floor in 2:30 or under" so the two don't read as one.
+- The Quench drills anything you have put out, elites and the boss included (§12) — the tank holds the type, so an elite Vat Brute drills as the ordinary 80 hp brute.
 - Kiln and Heat are 0.2 as designed in PLAN: neither has been checked on a real phone yet, and the Heat/tempered numbers are first-pass tuning.
 - Hull-swap on a kneeling elite: **hold** STRIKE 0.45 s = wear it, **tap** = swing at it (strike it down). The toast and the plate say so; the tap swing fires on release, so a very fast tap reads as a swing one frame later than a normal swing.
 
@@ -212,3 +214,12 @@ Reviewed HEAD `ab5a4f8` in the emulated phone browser (844×390 dpr2, fresh + po
 8. **Recap says which floor you died on** (`Floor Cinder Vats` in the sum row) — `run.t`, Swift and `bestTime` are per stratum, so rooms 3/6 alone was ambiguous.
 
 Verified after the fixes: full autopilot Slagfields → between → Vats → boss → forge, 82 cinders banked + blueprint delivered, `window.__errs` empty. Not verified: real iPhone; sound by ear.
+
+## 12. The four open design calls (2026-12-26, `?v=20261226k`) — decided and built
+
+1. **The Vats' elite Vat Brute is a real elite.** Decided against dropping the Brute from `elite` (the Vats keeps its own elite) or raising the pooled Brute's hp (it would make every Vats Brute a wall). An elite spawn can instead be a bigger, tougher version of a pooled type: `D.enemies.brute.eliteHp = 220`, `eliteScale = 1.15`; `makeEnemy(type, x, y, isElite)` applies both (hp/maxhp and w/h) and `drawEnemy` scales the body and its glow while `drawEnemyShape` stays untouched. Verified: elite Brute → 220 hp, scale 1.15, w 52.9 / h 78.2, orange bar, 3 cinders, guaranteed blueprint, Coal; a pooled Brute is still 80 hp / elite false / scale 1.
+2. **Masks: the ceiling stays 3.** A run passes two Ashwalks (Threshold + mid-run) so two masks is the honest number today; the third is a ceiling for deeper runs, not a bug. Lowering it to 2 would have to be undone with the third stratum; handing out a free mask would break the "one of three on plinths" rule. README/phrase it as one per Ashwalk passed; PLAN §7 updated.
+3. **One run clock, one floor clock.** `run.t` now runs from the Lift to the exit (never resets going down) and is what the HUD timer, the run slate, the recap and `meta.bestTime` read. `run.floorT` resets in `enterStratum` and is what the Swift vault checks (`res.swift = run.floorT <= SWIFT_BELL`); the sealed plate reads "this floor in 2:30 or under". Verified end to end: `d0 t=21.9 floor=21.9` → between → `d1 t=21.9 floor=0.0`, exit `time=42.7 floorTime=20.8 swift=true best=42.7`; a forced `floorT = 200` → `swift: false`, `time: 300`.
+4. **The Quench drills everything you've put out.** The lock on elites contradicted the recap's "Drill it in the Quench" (which already drills whatever killed you) and withheld the tank from the two fights worth practising most. `drillable = killed`; elite/boss tags stay as buttons in warm ink (`q-tag heavy`, small `elite` / `boss` label) so the specimen list still reads at a glance, and `stationSign('quench')` now counts every killed type. Verified: populated Ledger → Quench sheet 0 px overflow, tags `The Ironbound [elite]`, `The Slagheart [boss]` selectable, Release it → tank at 640 hp, drills 1, 6 s of sim with no errors. A drilled elite Vat Brute is the ordinary 80 hp brute (the tank holds the type).
+
+Checked after: all sheets still fit 844×390 (Quench 0), full autopilot both strata → boss → forge clean, `window.__errs` empty. Not verified: real iPhone; sound by ear.

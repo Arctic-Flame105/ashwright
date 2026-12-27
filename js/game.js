@@ -144,7 +144,7 @@
     const pickD = Math.min(G.meta.depth || 1, (G.meta.flags && G.meta.flags.startStratum) || 1);
     const startDepth = Math.max(0, Math.min(lastDepth(), pickD - 1));
     const run = {
-      seed: U.newSeed(), depth: startDepth, rooms: null, roomIdx: 0, roomTotal: D.ROOM_COUNT || 6, t: 0, unbroken: true, afterburnT: 0,
+      seed: U.newSeed(), depth: startDepth, rooms: null, roomIdx: 0, roomTotal: D.ROOM_COUNT || 6, t: 0, floorT: 0, unbroken: true, afterburnT: 0,
       hp: D.START_HP, maxhp: D.START_HP, sparks: 0, cindersHeld: 0, carried: null, kills: 0,
       weapons: [G.startWeapon], curW: 0, skill: G.startSkill, masks: [], skillCD: 0, wb: 0, hull: null,
       heat: Math.min(G.meta.heatMax || 0, D.HEAT.max, Math.max(0, G.meta.heat || 0)), tempered: {}, newAttacks: {}, seenEnemy: {}
@@ -172,7 +172,8 @@
   G.enterStratum = function () {
     const run = G.run;
     run.rooms = AW.Gen.build(run.seed, run.depth).rooms;
-    run.t = 0; run.unbroken = true;
+    // run.t is the whole run's clock (never resets going down); run.floorT is this floor's, which is what the Swift vaults are set against
+    run.floorT = 0; run.unbroken = true;
     run.roomTotal = D.ROOM_COUNT || 6; // one room per column, whatever the forks
     G.player.hp = run.hp; // no full heal here: the Threshold mends (and Heat's mend cost means something when you arrive hurt)
     run.roomIdx = 0;
@@ -225,12 +226,16 @@
 
   function makeEnemy(type, x, y, isElite) {
     const def = D.enemies[type];
+    // an elite spawn can be a bigger, tougher version of a body that also walks the pool as an ordinary enemy
+    // (the Vats' elite Vat Brute): eliteHp / eliteScale in data.js, otherwise the type's own numbers
+    const ehp = isElite && def.eliteHp ? def.eliteHp : def.hp;
+    const scl = isElite && def.eliteScale ? def.eliteScale : 1;
     return {
-      id: G.eid++, type: type, def: def, x: x, y: y, vx: 0, vy: 0, w: def.w, h: def.h, face: -1,
+      id: G.eid++, type: type, def: def, x: x, y: y, vx: 0, vy: 0, w: def.w * scl, h: def.h * scl, face: -1,
       // elite is per-spawn (the E anchor) as well as per-type: a Vat Brute is an ordinary body in the Vats pool
       // and the Vats' elite when it stands on the E anchor, so everything elite-keyed reads e.elite, not def.elite
-      elite: !!isElite || !!def.elite,
-      hp: def.hp, maxhp: def.hp, state: 'chase', t: 0, atkId: null, atk: null, hitDone: false, hit2: false,
+      elite: !!isElite || !!def.elite, scale: scl,
+      hp: ehp, maxhp: ehp, state: 'chase', t: 0, atkId: null, atk: null, hitDone: false, hit2: false,
       cd: rnd(0.3, 0.9), flash: 0, staggerT: 0.22, hpShow: 0, dashDir: 1, dashLeft: 0, spawnT: 0.25
     };
   }
@@ -252,7 +257,7 @@
   G.reachAshwalk = function () {
     const run = G.run, m = G.meta;
     const res = {
-      time: run.t, swift: run.t <= D.SWIFT_BELL, unbroken: run.unbroken,
+      time: run.t, floorTime: run.floorT || 0, swift: (run.floorT || 0) <= D.SWIFT_BELL, unbroken: run.unbroken,
       kills: run.kills, sparks: run.sparks, bp: run.carried,
       cindersHeld: run.cindersHeld, bpDelivered: null, totalCinders: 0
     };
@@ -1349,7 +1354,7 @@
 
   function stepRun(dt) {
     const run = G.run, p = G.player;
-    if (G.mode === 'run') run.t += dt;
+    if (G.mode === 'run') { run.t += dt; run.floorT = (run.floorT || 0) + dt; }
     run.afterburnT = Math.max(0, run.afterburnT - dt);
     if (run.skillCD > 0) run.skillCD -= dt;
     // a press that takes a floor gear pickup is spent on the pickup: no swing on the same press
@@ -1954,7 +1959,7 @@
       const res = A.res || {};
       drawRunSlate(ctx, res);
       drawVault(ctx, ASH_SWIFT, 'SWIFT VAULT', res.swift, A.opened.swift,
-        'Opened.', 'Sealed — ' + U.fmtTime(D.SWIFT_BELL) + ' or under.');
+        'Opened.', 'Sealed — this floor in ' + U.fmtTime(D.SWIFT_BELL) + ' or under.');
       drawVault(ctx, ASH_UNBROKEN, 'UNBROKEN VAULT', res.unbroken, A.opened.unbroken,
         'Opened.', 'Sealed — a hit got through.');
       if (run) drawWhetstone(ctx, run);
@@ -2886,6 +2891,7 @@
     ctx.scale(e.face, 1);
     // a fresh hit squashes the body for a beat
     if (flash && !dying) { ctx.scale(1.06, 0.94); }
+    if (e.scale && e.scale !== 1) ctx.scale(e.scale, e.scale); // an elite spawn of a pooled body draws bigger
     drawEnemyShape(ctx, e.type, e.state, flash, pk, e.atkId);
     ctx.restore();
 
@@ -3118,7 +3124,7 @@
     }
     if (id === 'quench') {
       let n = 0;
-      for (const e in D.enemies) { const L = m.ledger[e]; if (L && L.killed > 0 && !D.enemies[e].elite) n++; }
+      for (const e in D.enemies) { const L = m.ledger[e]; if (L && L.killed > 0) n++; }
       return n ? (n === 1 ? 'One thing to drill' : n + ' things to drill') : info.sub;
     }
     if (id === 'embersight') {

@@ -235,7 +235,8 @@
       },
       brute: {
         name: 'Vat Brute', hp: 80, speed: 46, w: 46, h: 68, poise: true,
-        cinder: 0.5, eliteCinder: 3, spark: [2, 3], // eliteCinder: what it leaves when it stands as the Vats' elite
+        // it also stands as the Vats' elite: bigger, tougher, and it pays out like an elite (eliteCinder)
+        cinder: 0.5, eliteCinder: 3, eliteHp: 220, eliteScale: 1.15, spark: [2, 3],
         ai: { kind: 'melee', walk: 70, hit: 96, atks: [['crush', 0.6], ['quake', 0.4]] },
         lore: 'A stoker that fell in and climbed out wrong. It does not flinch; it stamps the floor until you do.',
         attacks: {

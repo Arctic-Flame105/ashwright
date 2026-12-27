@@ -18,7 +18,7 @@ Forge (walk around: Lift, Anvil, Ledger, Quench, Kiln, Ember-Sight; wall rack = 
   → a non-final stratum ends at the mid-run Ashwalk (mends, one more Mask if you wear fewer than three,
        right door goes down a stratum) — nothing banks there
   → the final stratum ends at the boss, then Ashwalk "The Ashwalk" (walkable: walk home with cinders banked,
-       deliver the carried blueprint, open the Swift vault (under 2:30) and the Unbroken vault (no hits)
+       deliver the carried blueprint, open the Swift vault (this last floor crossed in 2:30 or under) and the Unbroken vault (no hits)
        by walking into them — each spills a 1-of-3 gear choice on the floor; Whetstone: STRIKE to temper
        with sparks; the right door returns to the Forge)
   → Return to the Forge; the anvil holds your papers — lay one on it and STRIKE ×3 to smelt it onto the rack
@@ -45,7 +45,7 @@ Each station's sheet is drawn as its own artifact rather than a menu — DOM + C
 | The Lift | a steel cage panel: hazard strip, brass plate, odometer counters (runs, best time, cinders, heat), floor lamps for the whole descent generated from `ROOM_COUNT` (Threshold, rooms 1..N, Ashwalk; the middle rooms are marked as fights), weapon/skill cards with gear icons and real numbers from `data.js`, and a glowing **Pull the lever** button | pick the weapon + skill you carry down (from what you have smelted) and pull the lever to descend |
 | The Anvil | a plank workbench: the rack rail (only gear you keep or have a blueprint for hangs on it — see the rack note below), cinders counter, delivered blueprints as cream papers with a seal icon, cost and a red ink stamp **Lay on the anvil** (or "N more cinders needed"), and what is already hung by kind. Reads "On the rack N · N papers on the bench", never a pool total | stamp a paper → it lies on the anvil in the Forge → STRIKE ×3 to smelt |
 | The Ledger | an open journal: left page = pages written / kills / blows witnessed (no denominators) and a grid of enemy tiles with ink-wash portraits and kill counts — one unnamed dashed "not yet written" tile while there is anything left to meet; right page = the selected entry: big portrait, lore, and every witnessed blow with its tell and wind-up time | tap a tile to turn to that entry |
-| The Quench | a glass tank: teal water, waterline, rising bubbles, the selected creature submerged in it, a readout of its kills / deaths / drills and the tells the Ledger has written, and a red valve handwheel **Release it**; specimen tags underneath switch the tank (the Ironbound is marked too heavy) | pick a specimen, turn the valve to drill it |
+| The Quench | a glass tank: teal water, waterline, rising bubbles, the selected creature submerged in it, a readout of its kills / deaths / drills and the tells the Ledger has written, and a red valve handwheel **Release it**; specimen tags underneath switch the tank (elites and the boss are tagged `elite` / `boss` and can be drilled too) | pick a specimen, turn the valve to drill it |
 | The Kiln | a squat brick oven between the Quench and the Ember-Sight (it only stands there once the Ironbound has been killed): dome, iron door, fire behind it, a pip per tier | stoke the fire with banked cinders — five tiers, each raising the odds gear offered to you comes out tempered (a tempered weapon deals +30% for the run, a tempered boon gives twice as much) |
 | The Ember-Sight | a standing brazier with animated flames and drifting embers beside smokey vision cards (gear seal, blueprint name, effect, carrier and cost). It never says how many blueprints exist: its sight grows with the Ledger — **one** vision while the fire is still learning (carrier unnamed: "Something down there is carrying it"), **two** once half the creatures are written, **three** once all of them are, and it only names a carrier you have actually met. With nothing owed it just says "Nothing is owed" | **Turn the brazier** re-rolls the visions |
 
@@ -69,12 +69,12 @@ Every enemy telegraphs with the same language, so learning one teaches you all:
 | Cinder Hound | Lunge | pauses, then crosses the lane |
 | The Ironbound (elite) | Slam (ring, 122px), Double Cleave, Charge | poise — cannot be staggered; drops a guaranteed blueprint + 4 cinders |
 | Tarspitter (Vats) | Scald Lob (1 heavy orb) | keeps further back, lobs slower and harder |
-| Vat Brute (Vats) | Crusher, Quake (ring, 108px) | poise; the Vats' elite is a Brute or an Ironbound |
+| Vat Brute (Vats) | Crusher, Quake (ring, 108px) | poise. The Vats' elite is an Ironbound or a Vat Brute **standing as the elite**: bigger (1.15×), 220 hp, its own orange bar, and it pays out like an elite (3 cinders, guaranteed blueprint, Coal) |
 | The Slagheart (boss, Vats) | Sluice Slam (ring 152px), Scald Volley (3 orbs), Boil Rush, Wide Sweep | poise; three phases by hp (wind-ups and cooldowns tighten), always leaves a blueprint + a Coal; drops the boss bar |
 
 ### Build layer (0.1)
 
-2 weapons max (tap the weapon chip to swap) or one worn elite hull, 1 skill, up to 3 Masks (one off the plinths at each Ashwalk you pass — the Threshold and the mid-run Ashwalk). Starting weapon and starting skill are both chosen at the Lift from what you have smelted. Masks are rules, not numbers.
+2 weapons max (tap the weapon chip to swap) or one worn elite hull, 1 skill, up to 3 Masks (one off the plinths at each Ashwalk you pass — two floors give two today, and the third arrives with a third floor). Starting weapon and starting skill are both chosen at the Lift from what you have smelted. Masks are rules, not numbers.
 
 - **Weapons (8):** Cleaver (starter) · Hook · Hatchet (thrown) · Pit Mace · Twinfang · Slag Flail (hits behind you) · Slag Pike (long reach) · Emberbow (flat, fast arrows)
 - **Skills (6):** Bellows (starter) · Kiln Toss · Sparkfall (burst around you) · Ember Dash (invulnerable dash that wounds) · Kiln Ward (3 s of glancing blows) · Slag Totem (spits embers for 6 s)

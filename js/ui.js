@@ -497,7 +497,9 @@
   function sheetQuench(sel) {
     const m = G.meta;
     const killed = Object.keys(D.enemies).filter(t => m.ledger[t] && m.ledger[t].killed > 0);
-    const drillable = killed.filter(t => !D.enemies[t].elite);
+    // anything you have put out can be drilled — elites and the boss included (the recap already offers it,
+    // and the tank is where an elite's or the boss's wind-ups are meant to be learned)
+    const drillable = killed;
     if (sel && drillable.indexOf(sel) >= 0) quenchSel = sel;
     if (quenchSel && drillable.indexOf(quenchSel) < 0) quenchSel = null;
     if (!quenchSel) quenchSel = drillable[0] || null;
@@ -524,8 +526,7 @@
       h += '<div class="q-tags">';
       for (const t of killed) {
         const def = D.enemies[t];
-        h += def.elite ? '<span class="q-tag locked">' + esc(def.name) + '<em>too heavy</em></span>'
-          : '<button class="q-tag' + (t === quenchSel ? ' sel' : '') + '" data-spec="' + t + '">' + esc(def.name) + '</button>';
+        h += '<button class="q-tag' + (t === quenchSel ? ' sel' : '') + (def.elite ? ' heavy' : '') + '" data-spec="' + t + '">' + esc(def.name) + (def.elite ? '<em>' + (def.boss ? 'boss' : 'elite') + '</em>' : '') + '</button>';
       }
       h += '</div>';
     }
