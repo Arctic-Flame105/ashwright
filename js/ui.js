@@ -285,7 +285,6 @@
       else lamps.push({ cls: 'mid', b: String(i), em: 'Fight' });
     }
     lamps.push({ cls: 'on', b: '\u25c6', em: 'Bank' });
-    const fights = Math.max(1, rooms - 3);
     const lampHtml = lamps.map(l => '<div class="lamp ' + l.cls + '"><i class="bulb"></i><b>' + l.b + '</b><em>' + l.em + '</em></div>').join('');
     const hook = (kind, g, i, attr) => '<button class="hook' + (g.ref === (kind === 'weapon' ? curW : curS) ? ' sel' : '') + '" ' + attr + '="' + g.ref + '">' +
       '<canvas class="hk-ic" data-gear="' + kind + '" data-gs="2.8" width="68" height="68"></canvas>' +
@@ -307,7 +306,7 @@
         '</div>' +
       '</div>' +
       '<div class="lift-shaft" style="grid-template-columns:repeat(' + lamps.length + ',1fr)">' + lampHtml + '</div>' +
-      '<div class="lift-etch">Rooms 2&ndash;' + (rooms - 1) + ' hide ' + fights + ' fight' + (fights > 1 ? 's' : '') + ' and the Ironbound. The Threshold hands up one mask; only what reaches the Ashwalk banks.</div>' +
+      '<div class="lift-etch">Rooms 2&ndash;' + (rooms - 1) + ' hide the fights &mdash; one of them the Ironbound. The Threshold hands up one mask; only what reaches the Ashwalk banks.</div>' +
       heatRow(m) +
       '<div class="hooks">' +
         '<div class="hrow"><span class="hlbl">Weapon in hand</span><div class="hscroll">' + (ws.length > 1 ? ws.map((g, i) => hook('weapon', g, i, 'data-startw')).join('') : sole('weapon', curW)) + '</div></div>' +
@@ -337,7 +336,8 @@
     if (sel > 0) {
       parts.push('+' + Math.round(D.HEAT.dmg * sel * 100) + '% enemy damage');
       if (D.HEAT.cinder[sel] > 1) parts.push('cinders \u00d7' + D.HEAT.cinder[sel]);
-      parts.push('the Threshold mends less');
+      // (the Threshold mends 12% less per level is wired in enterAshwalk, but a run only meets the Threshold at
+      // full health today — restore this line when stratum 2 adds a mid-run Threshold, 0.3)
     }
     const note = parts.length ? parts.join(' &middot; ') : (unlocked === 0 ? 'Clear it cold first &mdash; beat the Ironbound at your highest Heat to win a Coal for the next tier.' : 'No Heat: the Slagfields at their own temperature.');
     return '<div class="heatrow"><span class="hlbl">Heat</span><div class="hpips">' + pips + '</div>' +
@@ -618,7 +618,7 @@
   }
   function drawMenu() {
     const inRun = !!G.run && !G.run.quench;
-    let h = '<div class="kicker">Ashwright 0.1</div><h2>Menu</h2>' +
+    let h = '<div class="kicker">Ashwright ' + esc(D.version) + '</div><h2>Menu</h2>' +
       '<p class="lead">Left thumb: move (push up to hop, pull down to drop through). Right thumb: STRIKE, ROLL, SKILL. Keys: A/D move, W or Space jump, J strike, K roll, L skill, E use.</p>' +
       '<div class="row"><div><div class="rt">Sound</div><div class="rs">Synthesised, no assets.</div></div><button class="btn sm" id="m-sound">' + (AW.Snd.on ? 'On' : 'Off') + '</button></div>' +
       '<div class="row"><div><div class="rt">Frame rate</div><div class="rs">Live reading &mdash; close and reopen this menu to read it again.</div></div><span class="btn sm" style="pointer-events:none">' + (G.fps ? Math.round(G.fps) + ' fps &middot; ' + (G.frameMs || 0).toFixed(1) + ' ms' : '&mdash;') + '</span></div>' +

@@ -147,7 +147,7 @@
     const run = G.run;
     run.rooms = AW.Gen.build(run.seed, run.depth).rooms;
     run.t = 0; run.unbroken = true;
-    run.hp = run.maxhp; G.player.hp = run.maxhp;
+    G.player.hp = run.hp; // no full heal here: the Threshold mends (and Heat's mend cost means something when you arrive hurt)
     run.roomIdx = 0;
     loadRoom(0);
     G.mode = 'run'; G.paused = false;
@@ -155,8 +155,7 @@
 
   G.abandonRun = function () {
     if (!G.run) { G.initForge(); return; }
-    G.meta.deaths++;
-    G.saveSoon();
+    G.saveSoon(); // walking away from a run is not a death: the Ledger's "put out" is for the things that put you out
     G.initForge();
     if (AW.UI.onForge) AW.UI.onForge();
   };
@@ -367,9 +366,11 @@
     { kind: 'maxhp', ref: 'core', name: 'Stouter Hull', desc: 'Bolted-on plate. +12 maximum health for this run.' }
   ];
   G.gearOffer = function () {
+    const run = G.run;
     const pool = G.unlockedGear().filter(it => {
-      if (it.kind === 'weapon') return it.ref !== 'cleaver' || !G.run || G.run.weapons.indexOf(it.ref) < 0;
-      return it.ref !== 'bellows' || !G.run || G.run.skill !== it.ref;
+      if (!run) return true;
+      if (it.kind === 'weapon') return run.weapons.indexOf(it.ref) < 0;   // anything already in hand is not an offer
+      return run.skill !== it.ref;
     });
     const out = U.shuffle(Math.random, pool).slice(0, 3);
     for (let i = 0; out.length < 3 && i < BOONS.length; i++) out.push(Object.assign({}, BOONS[i]));
@@ -382,7 +383,12 @@
     const run = G.run; if (!run) return;
     const tp = !!opt.tempered, bm = tp ? D.KILN.boonMul : 1;
     if (opt.kind === 'weapon') {
-      if (run.weapons.indexOf(opt.ref) >= 0) { if (tp && run.tempered) run.tempered[opt.ref] = true; toast('Tempered ' + opt.name + ' — it bites harder'); return; }
+      if (run.weapons.indexOf(opt.ref) >= 0) {
+        if (tp && run.tempered && !run.tempered[opt.ref]) {
+          run.tempered[opt.ref] = true; toast('Tempered ' + opt.name + ' — +' + Math.round(D.KILN.temprice * 100) + '% damage');
+        } else toast('You already carry the ' + opt.name);
+        return;
+      }
       if (run.weapons.length < 2) run.weapons.push(opt.ref); else { run.weapons[1] = opt.ref; run.curW = 1; }
       run.curW = run.weapons.indexOf(opt.ref);
       if (tp && run.tempered) run.tempered[opt.ref] = true;
@@ -517,12 +523,16 @@
       p.vx += clamp(target - p.vx, -acc * dt, acc * dt);
       if (Math.abs(mx) > 0.25) p.face = sgn(mx);
       // 0.2 hull-swap: at a kneeling elite, STRIKE is the grab (hold to wear it), not a swing
-      const brk = combat && G.mode === 'run' ? brokenNear(p) : null;
+      const brk = combat && G.mode === 'run' && !run.hull ? brokenNear(p) : null;
       if (brk) {
+        // hold STRIKE to wear the hull; let go early and the same press is a swing (strike it down)
         if (In.held.attack || p.bufAtk > 0) {
           p.bufAtk = 0; p.hullT += dt;
           if (p.hullT >= 0.45) { p.hullT = 0; G.wearHull(brk); }
-        } else p.hullT = Math.max(0, p.hullT - dt * 2);
+        } else if (p.hullT > 0) {
+          p.hullT = 0;
+          startSwing(p.comboT > 0 && p.comboNext ? p.comboNext : 0, p);
+        }
       } else if (combat && (p.bufAtk > 0 || In.held.attack)) {
         p.bufAtk = 0; p.hullT = 0;
         startSwing(p.comboT > 0 && p.comboNext ? p.comboNext : 0, p);
@@ -533,6 +543,7 @@
       } else if (Math.abs(p.vx) > 40 && p.onGround) {
         p.stepT -= dt; if (p.stepT <= 0) { p.stepT = 0.28; addP({ x: p.x, y: p.y, vx: -p.vx * 0.12, vy: rnd(-30, -8), life: 0.3, max: 0.3, size: rnd(1.5, 3), color: '#6b4a33', grav: 100 }); }
       }
+      if (!brk && p.hullT > 0) p.hullT = Math.max(0, p.hullT - dt * 4); // walked out of reach: the grip slips
     }
 
     if (p.bufJump > 0 && (p.onGround || p.coyote > 0) && p.state !== 'roll') {
@@ -665,6 +676,8 @@
   function updateAttack(dt, p) {
     const s = p.swingDef, w = curWeapon();
     p.t += dt;
+    const brkNow = G.mode === 'run' && G.run && !G.run.hull ? brokenNear(p) : null;
+    if (brkNow) p.bufAtk = 0;
     const activeEnd = s.windup + s.active;
     if (!p.swung && p.t >= s.windup) {
       p.swung = true;
@@ -693,7 +706,7 @@
     }
     if (p.swung && p.bufSkill > 0 && G.run.skillCD <= 0) { p.bufSkill = 0; useSkill(p); }
     if (p.t >= activeEnd && p.rollCD <= 0 && (p.bufRoll > 0 || In.held.roll)) { p.bufRoll = 0; startRoll(p); return; }
-    if (p.t >= activeEnd + 0.05 && (p.bufAtk > 0 || In.held.attack)) { p.bufAtk = 0; startSwing(p.swing + 1, p); return; }
+    if (p.t >= activeEnd + 0.05 && !brkNow && (p.bufAtk > 0 || In.held.attack)) { p.bufAtk = 0; startSwing(p.swing + 1, p); return; }
     if (p.t >= s.windup + s.active + s.recover) {
       p.state = 'idle'; p.t = 0; p.comboT = 0.3; p.comboNext = (p.swing + 1) % w.def.combo.length;
     }
@@ -766,7 +779,7 @@
     // 0.2 hull-swap: an elite in its last 15% goes down on one knee instead of dying — the hull is on offer
     if (e.def.elite && e.hp > 0 && e.hp <= e.maxhp * 0.15 && !e.broken && !e.wasBroken && G.mode === 'run' && G.run && !G.run.hull && D.hulls && D.hulls[e.type]) {
       e.broken = true; e.wasBroken = true; e.state = 'broken'; e.t = 0; e.atk = null; e.atkId = null; e.vx = 0;
-      toast('It is on one knee — hold STRIKE to wear its hull');
+      toast('It is on one knee — hold STRIKE to wear it, tap to strike it down');
       AW.sfx('bell'); shake(6);
     }
     if (e.state === 'broken') { /* kneeling: no stagger, no knockback, it is not going anywhere */ }
@@ -900,7 +913,7 @@
   function pickBlueprint(id) {
     const run = G.run;
     if (run.carried === id) return;
-    if (run.carried) { const old = run.carried; dropPickup('bp', G.player.x + G.player.face * -30, GROUND - 40, old); toast('Left behind: ' + G.bpName(old) + ' \u2014 your hands are full'); }
+    if (run.carried) { const old = run.carried; dropPickup('bp', clamp(G.player.x - G.player.face * 40, 44, ROOM_W - 44), GROUND - 40, old); toast('Left behind: ' + G.bpName(old) + ' \u2014 your hands are full'); }
     run.carried = id;
     AW.sfx('bp'); burst(G.player.x, G.player.y - 30, 12, '#ffd27a', 200);
     toast('Blueprint: ' + G.bpName(id) + ' — carry it to an Ashwalk');
@@ -1233,6 +1246,10 @@
     if (G.mode === 'run') run.t += dt;
     run.afterburnT = Math.max(0, run.afterburnT - dt);
     if (run.skillCD > 0) run.skillCD -= dt;
+    // a press that takes a floor gear pickup is spent on the pickup: no swing on the same press
+    if (G.mode === 'run' && (In.pressed.attack || In.pressed.use) && tryPickGear()) {
+      In.held.attack = false; In.pressed.attack = false; In.pressed.use = false; p.bufAtk = 0; // the press is spent on the pickup
+    }
     updatePlayer(dt, true);
     if (G.mode !== 'run' && G.mode !== 'quench') return;
     for (const e of G.enemies) updateEnemy(e, dt);
@@ -1250,10 +1267,7 @@
     updatePickups(dt);
     updateFires(dt);
     updateTotems(dt);
-    if (G.mode === 'run') {
-      if (In.pressed.attack || In.pressed.use) tryPickGear();
-      checkRoomObjects(); checkRoomState();
-    }
+    if (G.mode === 'run') { checkRoomObjects(); checkRoomState(); }
     if (G.mode === 'quench' && G.quenchT > 0) { G.quenchT -= dt; if (G.quenchT <= 0) resetQuench(); }
   }
 
@@ -1812,6 +1826,7 @@
       for (let i = 0; i < A.offer.length; i++) {
         const x = ASH_PLINTH[i], id = A.offer[i], def = D.masks[id];
         const live = A.taken == null || A.taken === i;
+        const lifted = A.taken === i;
         ctx.fillStyle = 'rgba(3,5,7,.5)'; ctx.beginPath(); ctx.ellipse(x, y, 24, 5, 0, 0, 6.3); ctx.fill();
         ctx.fillStyle = '#1b2833'; ctx.fillRect(x - 18, y - 30, 36, 30);
         ctx.fillStyle = '#2a3d4d'; ctx.fillRect(x - 22, y - 38, 44, 9);
@@ -1819,6 +1834,7 @@
         ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(x - 18, y - 14, 36, 2);
         const bob = Math.sin(G.t * 2.2 + i * 1.4) * 2.5;
         const my = y - 68 + bob;
+        if (lifted) continue; // empty plinth: the mask is on you now
         if (live) {
           const pulse = A.taken === i ? 0.95 : 0.6 + 0.4 * Math.sin(G.t * 3 + i);
           const g = ctx.createRadialGradient(x, my, 2, x, my, A.taken === i ? 68 : 44);
@@ -1926,7 +1942,7 @@
       g0.addColorStop(0, 'rgba(255,206,140,' + (0.10 + 0.24 * k) + ')'); g0.addColorStop(1, 'rgba(255,150,60,0)');
       ctx.fillStyle = g0; ctx.beginPath(); ctx.arc(e.x, e.y - e.h * 0.4, 86, 0, 6.3); ctx.fill();
     }
-    drawInfoPlate(ctx, 'THE HULL IS GIVING', near ? 'Hold STRIKE to wear it \u00b7 or strike it down' : 'Walk up to it', e.x, cy);
+    drawInfoPlate(ctx, 'THE HULL IS GIVING', near ? 'Hold STRIKE to wear it \u00b7 tap to strike it down' : 'Walk up to it', e.x, cy);
     const bw = 96, bx = clamp(e.x - bw / 2, 8, ROOM_W - bw - 8), by = cy + 3;
     ctx.fillStyle = 'rgba(10,14,18,.85)'; roundRect(ctx, bx, by, bw, 5, 2.5); ctx.fill();
     if (k > 0) { ctx.fillStyle = '#ffcf7a'; roundRect(ctx, bx, by, Math.max(3, bw * k), 5, 2.5); ctx.fill(); }
@@ -2614,7 +2630,8 @@
       ctx.fillStyle = 'rgba(255,150,70,.35)'; ctx.fillRect(-4, 36, 28, 2);
       ctx.restore();
     } else {
-      ctx.fillStyle = body; ctx.fillRect(-e.w / 2, -e.h, e.w, e.h);
+      const d = (D.enemies && D.enemies[type]) || { w: 30, h: 40 };
+      ctx.fillStyle = body; ctx.fillRect(-d.w / 2, -d.h, d.w, d.h);
     }
     ctx.restore();
   }

@@ -26,9 +26,9 @@ Built and verified in a desktop browser (Chrome, emulated phone sizes). **Not ye
 - [x] Pose pass: `drawPlayer` is pose-driven (wind-up coil, forward whip, follow-through, jump/fall tuck, landing squash, hurt flinch, dying collapse) and draws the weapon in hand (`drawHeldWeapon`: cleaver, hook, hatchet, mace, twinfang, flail, pike, emberbow); `drawEnemyShape(ctx, type, state, flash, k, hint)` coils/leans/stretches per state (scrap, spitter, hound, ironbound) plus stagger lean, hit squash and a kneel pose
 - [x] Foreground layer (`drawForeground`: fast-parallax chains, low rubble, pipes, railing stubs over the play field) + play-band floor dressing (`drawGroundBand`: drains with a warm draught, loose rubble)
 - [x] Title screen (`#title` overlay, once per page load, before the intro sheet on a first run); HUD masks are painted mask-chips; `G.fps`/`G.frameMs` in the Menu
-- [x] 0.2 **hull-swap**: an elite in its last 15% (run only) goes to one knee (`state:'broken'`), a plate offers the hull; hold STRIKE within 104 px for 0.45 s (`G.wearHull`) to wear it — `D.hulls.ironbound` (190 hp, +60 on the swap, 0.86 speed, slam + lunging charge combo), drawn as the Ironbound body with the ember burning in its chest; killing it plainly still works
+- [x] 0.2 **hull-swap**: an elite in its last 15% (run only) goes to one knee (`state:'broken'`), a plate offers the hull; **hold STRIKE within 104 px for 0.45 s to wear it, tap it to strike it down** — `D.hulls.ironbound` (190 hp, +60 on the swap, 0.86 speed, slam + lunging charge combo), drawn as the Ironbound body with the ember burning in its chest. Fixed 2026-12-26: holding STRIKE through the breaking blow used to chain swings that killed the kneeling elite before the grab could start (see §9)
 - [x] 0.2 **Kiln**: a brick oven station between the Quench and the Ember-Sight (x=1000) opens once the Ironbound has been killed; five tiers (30/55/90/140/200 cinders) raise the odds offered gear is tempered (12/24/36/48/60%). Tempered weapon +30% dmg for the run, tempered boon doubled; gold ring, TEMPERED label, toast
-- [x] 0.2 **Heat 0-5**: `meta.heatMax` opened by a Coal (kill the Ironbound at your highest unlocked Heat), `meta.heat` chosen at the Lift (pips). `run.heat`: enemies +18% damage per level, cinders x2 at Heat 2 / x3 at 4, the Threshold mends 12% less per level
+- [x] 0.2 **Heat 0-5**: `meta.heatMax` opened by a Coal (kill the Ironbound at your highest unlocked Heat), `meta.heat` chosen at the Lift (pips). `run.heat`: enemies +18% damage per level, cinders x2 at Heat 2 / x3 at 4, the Threshold mends 12% less per level (wired in `enterAshwalk`, but a run only meets the Threshold at full HP today — it starts to bite with the mid-run Threshold in 0.3, C3)
 - [ ] Sound reviewed by ear
 - [ ] Real iPhone pass (notch, safe areas, touch feel, frame rate)
 
@@ -73,6 +73,12 @@ All content edits start in `js/data.js`.
 
 ## 6. The plan, in order
 
+**Picking this up cold — start here.** Read §2 (state) and §9 (last fix pass) first, then take the open items in this order:
+1. Step A 1 + 4 (real-iPhone pass; sound by ear) — both need the owner, ask before spending a session on them.
+2. **Step C = 0.3**, one batch per commit: **C1** strata data + Lift depth → **C2** The Cinder Vats tiles + two enemies → **C3** mid-run Ashwalk (mend + mask + depth++) → **C4** the boss → **C5** route graph → C6 copy. Every batch names the files/functions it touches; land them in that order because C3–C5 build on C1's `D.strata` and `run.depth`.
+3. Step B-next ideas and Step D (0.4) only after 0.3 is playable end to end.
+Each batch: edit → node audits (blueprints, tile widths, 200-seed plan) → emulated-browser check on 844×390 with fresh + populated saves and `window.__errs` empty → bump `?v=` in `index.html` → commit + push → update `02-Projects/Ashwright.md` and this file. Skill how-to and bug probes: `ashwright-game-dev` + `references/qa-bug-hunt.md`, `references/headless-driving.md`.
+
 **Step A — feel and finish.**
 1. Real-iPhone pass: forced-landscape sanity (holding it with the notch on the left/right), thumb reach of the three buttons, frame rate (Menu now shows live fps / ms).
 2. [done 2026-12-26] Attack poses + per-weapon art in hand + enemy wind-up/recoil/kneel poses.
@@ -104,20 +110,33 @@ Do these before any new content (matches Step A order and README's "tuning passe
 1. [done] **Hull-swap**: an elite at its last 15% HP goes to one knee; hold STRIKE on it to abandon the ember hull and wear the Ironbound's (190 hp, slower, heavy slam + lunging charge) for the rest of the run. `D.hulls` in data.js; `G.wearHull` in game.js; pose phases come from `drawEnemyShape(..., hint = swingDef.hullAtk)`.
 2. [done] **Kiln + Heat**: the Kiln is a small oven station at x=1000 (between Quench and Ember-Sight) that opens after the first Ironbound kill, tiers buy tempered-gear odds. Heat pips in the Lift sheet; a Coal from the Ironbound at your highest unlocked Heat opens the next tier; enemy damage +18%/level, cinders ×2 at Heat 2 and ×3 at 4, the Threshold mends 12% less per level.
 
-**Step B-next (ideas, not started):** more hulls (any elite with a `D.hulls` entry), Heat affecting rooms/objects, Kiln tier visible in the forge itself (bigger fire).
+**Step B-next (ideas, not started, any order):**
+- More hulls: add `D.hulls.<eliteType>` and the swap works for any elite whose type has one (pose comes from `drawEnemyShape` via `swingDef.hullAtk`); a Vats elite with a hull gives the second stratum its own body.
+- Heat touching the rooms, not just the numbers: at Heat ≥ 3 a couple of tiles swap spikes for flame jets, or urns hold more cinders.
+- Kiln tier visible in the forge itself: the oven's fire / glow grows per tier (draw-only, `drawForge`), sign sub-line already shows the tier.
+- "Return to ashes" (parked, needs an owner decision on what banks): a door / object in a room that ends the run on your terms, beside menu Abandon.
 
-**Step C — 0.3: more dungeon.**
-1. Second stratum (working name: **The Cinder Vats**) with its own tiles and two new enemies; a real boss at the end (the Ironbound becomes a mid-stratum elite).
-2. Fixed world graph with route branches (two ways down, different loot) — generation becomes a graph, not a line.
-3. **The Lift** only descends as deep as you have been; starting at stratum 2 costs you stratum 1's loot.
+### Step C — 0.3: more dungeon (the next build; full plan)
 
-**Step D — 0.4: knowledge as power.**
-1. Runes (permanent traversal keys) opening branch rooms and a cracked-wall secret in the Forge.
-2. Map Table in the Forge that fills in over runs.
-3. More room-tile variants per purpose (target ≥ 3 per tag) so runs repeat less.
+**Goal:** a run is two strata long, ends in a boss, and offers a route choice; the Lift only descends as deep as you have been.
 
-**Step E — later.**
-Daily seeded run; outfits for the hull; a second skill slot; more enemies per stratum.
+**Order of work — each letter is one shippable, separately verified/committed batch.**
+1. **C1 — strata data + Lift depth.** `D.strata = [{ id, name, tiles, pool, elite, boss?, heat? }, ...]` in `data.js` (The Slagfields first, The Cinder Vats second). Each tile gains `stratum: '<id>'` (Slagfields tiles default to the first when missing). `gen.build(seed, depth)` reads `D.strata[depth]` for its tile lists and `enemyFor` pool (it already takes `depth` — change `gen.js`, keep the signature). `meta.depth` (highest stratum unlocked, default 1) in `defaultMeta()` in `core.js`; the Lift sheet gets a stratum row above the Heat pips (locked rows read as chained/unavailable, no numbers — **no pool totals**), stored as `meta.flags.startStratum`; `G.descend()` sets `run.depth = startStratum - 1` and `G.enterStratum()` builds with it; clearing the final Ashwalk of a run raises `meta.depth` to `run.depth + 2` (capped at `D.strata.length`). HUD/slate/Lift plate read `D.strata[run.depth].name` instead of `D.stratum`.
+2. **C2 — The Cinder Vats content.** 6–8 new 32×10 tiles tagged `combat`/`elite`/`exit` + `stratum: 'vats'` (rows 8–9 solid ground, `p`/`e`/`E`/`x` anchors as today); 2 new enemies in `data.js` (`hp`, `speed`, `w`, `h`, `poise`, `cinder`, `spark`, `lore`, `attacks` with a `tell` each). If an attack needs a new shape, add a branch in `strikeTick()`; add a pose branch in `drawEnemyShape(ctx, type, state, flash, k, hint)` (**its unknown-type fallback is a plain box — fixed 2026-12-26, keep using `D.enemies[type]` dims**). Any new non-starter weapon/skill/mask needs its own `blueprints.bp_*` entry; simplest first pass: put existing unsmelted gear behind the new carriers with a `tier`/`stratum` field so Slagfields drops stay as they are. Run the node audit (blueprints ↔ content, tile widths, 200-seed plan) after editing.
+3. **C3 — the mid-run Ashwalk.** Today `enterAshwalk('entry')` only happens at the very start and `'exit'` assumes the run is over (`reachAshwalk` banks once, `enterAshwalk('exit')` offers vaults once). Add a third phase `'between'` (or a flag on the exit Ashwalk): when the last room of a **non-final** stratum is cleared its door leads to an Ashwalk that **mends** (`run.hp = min(maxhp, hp + mend)` with the existing Heat formula — this is where Heat's mend cost finally bites, because you arrive hurt), offers **one mask** if `run.masks.length < 3` (reuse the plinth code with `A.taken` already respected), and its right door sets `run.depth++`, resets `run.t`/`run.unbroken` and calls `enterStratum()`. It must NOT bank or deliver (those stay on the final exit). Re-arm every per-room field in `loadRoom` as today; `run.rooms` is rebuilt per stratum.
+4. **C4 — the boss.** New purpose `'boss'` (last room of the last stratum): one custom arena tile (wide, no exit marker needed — clearing it opens the way to the final Ashwalk), one enemy with `boss: true` in `data.js`, a phase table by hp fraction (e.g. 3 phases, each adding an attack or speeding wind-ups), 3–4 attacks that all use the existing tells. Add: a boss health bar drawn at the top of the play field (DOM pill or canvas above the HUD row — keep it clear of `#hud`), a name plate, and a check in `onEnemyKilled` for `def.boss` (guaranteed blueprint + Heat Coal + the depth unlock). The Ironbound becomes an ordinary elite in the Vats pool. `gen.plan` appends `'boss'` for `depth === D.strata.length - 1`.
+5. **C5 — route branches on a fixed graph.** Replace the linear `plan()` with a per-stratum graph: start → 2–3 choice columns → exit (8–10 rooms), stored on `run.graph` / `run.rooms[i].next = [a, b]`. The choice is physical: two exit doors in the exit room (a new tile char, e.g. `v`/`u`, parsed in `gen.parse` into `room.exits = [{col,row,to}]`), walk into one → `loadRoom(nextA)`; the other → `loadRoom(nextB)`. Keep the run length fixed (D.ROOM_COUNT rooms visited) so Swift bell and Heat tuning still hold. This is the biggest change: land it after C1–C4 so the stratum plumbing is already data-driven.
+6. **C6 — copy + polish:** stratum name in HUD/slate/Lift, a separate Ledger note per stratum if wanted, the Ember-Sight carrier text (already additive), and the `?v=` bump + vault/PLAN updates as usual.
+
+**Verification for every batch:** serve on 8791, emulated 844×390 dpr2, fresh + populated saves, `window.__errs` empty, node audits (tiles, blueprints, 200-seed plan), and a sync sim through each new room (recipes in `references/qa-bug-hunt.md` + `references/headless-driving.md`). Real iPhone still pending (owner).
+
+### Step D — 0.4: knowledge as power.
+1. **Runes** (permanent traversal keys): `meta.runes{}` in `defaultMeta()`; a rune is found as a physical pickup in a branch room (C5) and never used up; gate rooms/tiles with a new tile char (e.g. `g`) that only open with the matching rune; one rune opens a cracked wall in the Forge (a new wall object in `drawForge` → a small hidden room / upgrade).
+2. **Map Table** in the Forge: a new station that fills in the strata graph node by node as you see rooms (`meta.map`), drawn in-world (a table with a pinned chart) + a sheet that only reports it.
+3. **More tile variants per purpose** (target ≥ 3 per tag per stratum) so runs repeat less; `gen.build` already avoids repeating a tile in a row — extend to avoid repeats within the stratum.
+
+### Step E — later.
+Daily seeded run; outfits for the hull; a second skill slot; more enemies per stratum; a second hull per stratum.
 
 **Parked ideas (owner, 2026-12-24) — keep the code additive for these:**
 - **Deeper runs:** travel further down in one run (more rooms, route branches) and carry more back — carry capacity as something that can grow, so `run.carried` (a single blueprint id today) becomes a list when this is built and the copy/HUD read a capacity instead of saying "one".
@@ -139,3 +158,18 @@ Daily seeded run; outfits for the hull; a second skill slot; more enemies per st
 - The second Ashwalk visit in one run (0.3, stratum 2) will need the room to re-arm: `enterAshwalk('exit')` currently assumes the run just ended (banks once, offers vaults once).
 - A worn hull keeps your masks and skill; the two carried weapons are parked (swapping is disabled with "Both hands on the hull") and come back if the run is abandoned.
 - Kiln and Heat are 0.2 as designed in PLAN: neither has been checked on a real phone yet, and the Heat/tempered numbers are first-pass tuning.
+- The Threshold mend (and Heat's "mends 12% less") is wired in `enterAshwalk('entry')` but cannot matter yet: a run only reaches the Threshold at full HP, and `enterStratum()` no longer refills hp (fixed 2026-12-26). The Heat note at the Lift therefore does not mention it until C3 adds the mid-run Threshold — restore that line when it does.
+- Hull-swap on a kneeling elite: **hold** STRIKE 0.45 s = wear it, **tap** = swing at it (strike it down). The toast and the plate say so; the tap swing fires on release, so a very fast tap reads as a swing one frame later than a normal swing.
+
+## 9. Bug-hunt + fix pass (2026-12-26, after `0c73aec`)
+
+A read-only pass over the 0.2 build found these and they were fixed in the same day's commit (`?v=20261226f`):
+
+1. **Hull-swap grab vs the STRIKE chain.** `updateAttack` chains a swing while `In.held.attack` is true, but `p.hullT` (the grab) only accrued from the idle branch — so a player who held STRIKE through the blow that broke the Ironbound watched the chained swings kill the 43-hp kneeling elite before the grab could start. Fix: `updateAttack` drops the chain (and `p.bufAtk`) while `brokenNear(p)`; in `updatePlayer`'s idle branch, **holding** STRIKE accrues `hullT` (wear at 0.45 s) and **releasing early** turns the same press into a normal swing (`startSwing`), so a tap strikes the elite down and a hold wears it. `brk` is off when a hull is already worn (STRIKE then swings normally). Copy: toast "hold STRIKE to wear it, tap to strike it down", plate "Hold STRIKE to wear it · tap to strike it down". Verified: hold-through grabs at ~1.0 s (160/190 Ironbound hull), tap = one swing (56→43, breaks it), second tap 43→30, hold then grabs.
+2. **`enterStratum()` full-healed the run**, silently nullifying the Threshold mend / Heat's mend penalty. It now only syncs `G.player.hp = run.hp`. Verified: 50 hp at the Threshold stays 50 hp after the door.
+3. **Gear offers repeated what you carry.** `G.gearOffer` excluded only cleaver/bellows; now anything in `run.weapons` / `run.skill` is out of the pool. `G.applyGear` on an already-carried weapon now says "You already carry the X" (or, if tempered and not yet tempered, "Tempered X — +30% damage" and marks `run.tempered`). Verified: 0 duplicates in 600 offers with hatchet + ward.
+4. **Abandon counted as a death** (`meta.deaths++` in `G.abandonRun`, showing in the Ledger's "put out"). Removed; walking away is not a death.
+5. **STRIKE on a floor gear pickup also started a swing** (stepRun ran `updatePlayer` first). Now `stepRun` calls `tryPickGear()` before `updatePlayer` and consumes the press (`In.held.attack`, `In.pressed.attack/use`, `p.bufAtk`) when it takes something. Verified: press next to a Stouter Hull takes it (+12 max hp) and the hero stays idle; the next press swings.
+6. Smaller: Lift lamp caption now matches the four FIGHT lamps ("Rooms 2–5 hide the fights — one of them the Ironbound"), version reads 0.2 (`D.version`, the Menu kicker reads it), the mask you lift is no longer still floating on its plinth (`lifted` → empty plinth), a swapped-out blueprint drops 40 px behind and inside the room (was 30 px, re-swappable at a wall), and `drawEnemyShape`'s unknown-type fallback uses `D.enemies[type]` dims instead of the out-of-scope `e`.
+
+Vault notes: `02-Projects/Ashwright.md` → "Bug hunt + next-up review" and "Fix pass".

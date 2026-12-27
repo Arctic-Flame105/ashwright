@@ -4,7 +4,7 @@
   const T = (id, tags, rows) => ({ id, tags, rows: rows.map(r => r.padEnd(32, '.').slice(0, 32)) });
 
   AW.DATA = {
-    title: 'Ashwright', version: '0.1', stratum: 'THE SLAGFIELDS',
+    title: 'Ashwright', version: '0.2', stratum: 'THE SLAGFIELDS',
 
     // ---------------- weapons ----------------
     // combo step: {windup, active, recover, reach, h, dmg, knock, step, stagger?, pull?}
