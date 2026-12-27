@@ -235,7 +235,7 @@
       },
       brute: {
         name: 'Vat Brute', hp: 80, speed: 46, w: 46, h: 68, poise: true,
-        cinder: 0.5, spark: [2, 3],
+        cinder: 0.5, eliteCinder: 3, spark: [2, 3], // eliteCinder: what it leaves when it stands as the Vats' elite
         ai: { kind: 'melee', walk: 70, hit: 96, atks: [['crush', 0.6], ['quake', 0.4]] },
         lore: 'A stoker that fell in and climbed out wrong. It does not flinch; it stamps the floor until you do.',
         attacks: {
@@ -482,7 +482,7 @@
         '......=====.....................',
         '................................',
         '................................',
-        '..e..............v...u.....e....',
+        '.p...e...........v...u.....e....',
         '################################',
         '################################'
       ], 'slag'),
@@ -494,7 +494,7 @@
         '................................',
         '.....=====.............=====....',
         '................................',
-        '..e............v.......u...e....',
+        '.p..e..........v.......u...e....',
         '################################',
         '################################'
       ], 'slag'),
@@ -578,7 +578,7 @@
         '......=====.....................',
         '................................',
         '................................',
-        '...e.............v....u....e....',
+        '.p...e...........v....u....e....',
         '################################',
         '################################'
       ], 'vats'),
@@ -590,7 +590,7 @@
         '.....=====.............=====....',
         '................................',
         '................................',
-        '...e..........v.......u....e....',
+        '.p..e.........v.......u....e....',
         '################################',
         '################################'
       ], 'vats'),
@@ -644,7 +644,7 @@
       quench: { name: 'The Quench', sub: 'Practise what put you out.',
         lead: 'A cold tank with nothing at stake: set loose what you have killed and learn its wind-ups.' },
       embersight: { name: 'The Ember-Sight', sub: 'See who still carries what you are owed.',
-        lead: 'The brazier shows two debts at a time. The rest change when you look away.' },
+        lead: 'The brazier shows what is still owed — one debt at first, more as the Ledger fills. The rest change when you look away.' },
       kiln: { name: 'The Kiln', sub: 'Temper the forge.', lead: 'The forge fire, banked high.' }
     },
 

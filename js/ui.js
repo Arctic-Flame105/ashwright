@@ -78,7 +78,10 @@
     // app-space px -> world px. The canvas can be inset by the safe-area band, so subtract its offset first.
     const cv = el.cv;
     const wx = (ax - cv.offsetLeft) * (G.viewW / (cv.clientWidth || 1)) + G.camX;
-    for (const s of G.forge.stations) if (Math.abs(wx - s.x) < 74) { AW.sfx('ui'); UI.openStation(s.id); return; }
+    for (const s of G.forge.stations) {
+      if (s.id === 'kiln' && !(G.kilnOpen && G.kilnOpen())) continue; // locked kiln has no pedestal to tap
+      if (Math.abs(wx - s.x) < 74) { AW.sfx('ui'); UI.openStation(s.id); return; }
+    }
   }
 
   // ---------------------------------------------------------------- touch: buttons + keyboard
@@ -186,6 +189,7 @@
   // ---------------------------------------------------------------- station sheets
   UI.openStation = function (id) {
     if (G.forge && G.forge.smelt) return; // a blueprint is on the anvil: STRIKE hammers it, nothing opens
+    if (id === 'kiln' && !(G.kilnOpen && G.kilnOpen())) return; // kiln opens after the first Ironbound kill
     G.paused = true;
     try {
       if (id === 'lift') return sheetLift();
@@ -311,7 +315,7 @@
       '</div>' +
       '<div class="lift-shaft" style="grid-template-columns:repeat(' + lamps.length + ',1fr)">' + lampHtml + '</div>' +
       depthRow(m) +
-      heatRow(m) +
+      heatRow(m, (strata[pickD - 1] && (strata[pickD - 1].short || strata[pickD - 1].name)) ? (strata[pickD - 1].short || strata[pickD - 1].name).toLowerCase() : 'slagfields') +
       '<div class="hooks">' +
         '<div class="hrow"><span class="hlbl">Weapon in hand</span><div class="hscroll">' + (ws.length > 1 ? ws.map((g, i) => hook('weapon', g, i, 'data-startw')).join('') : sole('weapon', curW)) + '</div></div>' +
         '<div class="hrow"><span class="hlbl">Skill in hand</span><div class="hscroll">' + (ss.length > 1 ? ss.map((g, i) => hook('skill', g, i, 'data-starts')).join('') : sole('skill', curS)) + '</div></div>' +
@@ -342,13 +346,13 @@
         ? '<button class="dpick' + (i + 1 === sel ? ' on' : '') + '" data-depth="' + (i + 1) + '">' + esc(s.short || s.name) + '</button>'
         : '<span class="dpick locked" aria-label="sealed">chained</span>';
     });
-    const note = reach === 1 ? 'One floor down; a fork picks the way.' : (sel === 1 ? 'A fork picks the way &middot; the Lift can go deeper.' : 'A fork picks the way.');
+    const note = (reach === 1 || sel > 1) ? 'A fork picks the way.' : 'A fork picks the way; deeper is open.';
     return '<div class="heatrow depthrow"><span class="hlbl">Depth</span><div class="dpicks">' + picks + '</div>' +
       (note ? '<span class="heatnote">' + note + '</span>' : '') + '</div>';
   }
 
   // 0.2 Heat: the difficulty you choose to carry down (pips up to what a Coal has opened)
-  function heatRow(m) {
+  function heatRow(m, floorName) {
     const hMax = D.HEAT.max, unlocked = Math.min(hMax, m.heatMax || 0), sel = Math.min(unlocked, Math.max(0, m.heat || 0));
     let pips = '';
     for (let i = 0; i < hMax; i++) {
@@ -362,7 +366,7 @@
       // 0.3: the mid-run Ashwalk mends here, so Heat's mend cost is finally felt
       parts.push('Ashwalks mend ' + Math.round(D.HEAT.mend * sel * 100) + '% less');
     }
-    const note = parts.length ? parts.join(' &middot; ') : (unlocked === 0 ? 'Clear it cold first &mdash; beat the Ironbound at your highest Heat to win a Coal for the next tier.' : 'No Heat: the Slagfields at their own temperature.');
+    const note = parts.length ? parts.join(' &middot; ') : (unlocked === 0 ? 'Beat the Ironbound at your highest Heat for a Coal.' : 'No Heat: ' + (floorName || 'this floor') + ' at its own temperature.');
     return '<div class="heatrow"><span class="hlbl">Heat</span><div class="hpips">' + pips + '</div>' +
       (unlocked > 0 ? '<button class="btn sm heatb" id="h-down"' + (sel <= 0 ? ' disabled' : '') + '>&minus;</button><button class="btn sm heatb" id="h-up"' + (sel >= unlocked ? ' disabled' : '') + '>+</button>' : '') +
       '<span class="heatnote">' + note + '</span></div>';
@@ -426,7 +430,7 @@
     if (kept.length) {
       h += '<div class="hung">' + kept.map(p => '<div><b>' + p[0] + '</b> ' + esc(p[1].join(' \u00b7 ')) + '</div>').join('') + '</div>';
     }
-    h += '<div class="bench-foot"><span>' + (c.owed ? 'More still out in the Slagfields.' : 'Every blueprint is smelted and hung.') + '</span>' +
+    h += '<div class="bench-foot"><span>' + (c.owed ? 'More still out in the deep.' : 'Every blueprint is smelted and hung.') + '</span>' +
       '<button class="btn ghost" id="s-back">Step back from the bench</button></div></div>';
     openSheet(h, 'anvil');
     onAll('[data-lay]', (e, n) => {
@@ -620,7 +624,11 @@
     if (info.cindersLost) lost.push(info.cindersLost + ' cinder' + (info.cindersLost > 1 ? 's' : '') + ' never banked');
     if (info.bpLost) lost.push('the blueprint for the ' + G.bpName(info.bpLost));
     if (lost.length) h += '<p style="color:#ff8a6a">Lost with the hull: ' + esc(lost.join(' and ')) + '.</p>';
-    h += '<div class="sum"><span>Time <b>' + U.fmtTime(info.time) + '</b></span><span>Rooms <b>' + info.room + '/' + info.rooms + '</b></span><span>Kills <b>' + info.kills + '</b></span></div>';
+    // the run's clock is per stratum (Swift bell / bestTime reset going deeper), so say which floor this was
+    const fdef = (info.depth != null && D.strata) ? D.strata[info.depth] : null;
+    h += '<div class="sum"><span>Time <b>' + U.fmtTime(info.time) + '</b></span>' +
+      (fdef ? '<span>Floor <b>' + esc(fdef.short || fdef.name) + '</b></span>' : '') +
+      '<span>Rooms <b>' + info.room + '/' + info.rooms + '</b></span><span>Kills <b>' + info.kills + '</b></span></div>';
     h += '<div class="btnrow sticky">' +
       (killerDef ? '<button class="btn primary" id="r-quench">Drill it in the Quench</button>' : '') +
       '<button class="btn ' + (killerDef ? 'ghost' : 'primary') + '" id="r-forge">Back to the Forge</button></div>' +
@@ -734,7 +742,7 @@
         if (lastHud.hp !== pct) { lastHud.hp = pct; el.hpfill.style.width = pct + '%'; }
         const ht = Math.ceil(hp) + ' / ' + mx;
         if (lastHud.ht !== ht) { lastHud.ht = ht; el.hptext.textContent = ht; }
-        const c = String(G.mode === 'ash' ? (G.meta.cinders || 0) : (run.cindersHeld || 0));
+        const c = String((G.mode === 'ash' && !(G.ash && G.ash.phase === 'between')) ? (G.meta.cinders || 0) : (run.cindersHeld || 0));
         if (lastHud.c !== c) { lastHud.c = c; el['hud-cinders'].innerHTML = 'Cinders <b>' + c + '</b>'; }
         const sp = String(run.sparks || 0);
         if (lastHud.sp !== sp) { lastHud.sp = sp; el['hud-sparks'].innerHTML = 'Sparks <b>' + sp + '</b>'; }
@@ -742,7 +750,7 @@
         const sname = sdef ? sdef.name : 'THE SLAGFIELDS';
         const colNo = (G.room && G.room.col != null) ? G.room.col + 1 : run.roomIdx + 1;
         const room = G.mode === 'quench' ? ('THE QUENCH &middot; ' + D.enemies[G.quenchId].name.toUpperCase())
-          : G.mode === 'ash' ? ((G.ash && G.ash.phase === 'exit') ? 'THE ASHWALK' : 'THE THRESHOLD')
+          : G.mode === 'ash' ? ((G.ash && G.ash.phase === 'entry') ? 'THE THRESHOLD' : 'THE ASHWALK')
           : sname + ' &middot; ROOM ' + Math.min(colNo, run.roomTotal || (D.ROOM_COUNT || 6)) + '/' + (run.roomTotal || (D.ROOM_COUNT || 6));
         if (lastHud.room !== room) { lastHud.room = room; el['hud-room'].innerHTML = room; }
         const tm = G.mode === 'quench' ? 'PRACTICE' : U.fmtTime(run.t || 0);

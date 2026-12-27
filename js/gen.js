@@ -106,7 +106,7 @@
         const spawns = [];
         if (purpose === 'elite') {
           const et = enemyFor(rng, depth, 'elite');
-          p.spawns.elite.forEach(a => spawns.push({ type: et, col: a.col, row: a.row }));
+          p.spawns.elite.forEach(a => spawns.push({ type: et, col: a.col, row: a.row, elite: true }));
           p.spawns.enemy.forEach(a => spawns.push({ type: enemyFor(rng, depth, 'combat'), col: a.col, row: a.row }));
         } else if (purpose === 'boss') {
           p.spawns.boss.forEach(a => spawns.push({ type: S.boss || 'boss', col: a.col, row: a.row }));

@@ -36,7 +36,7 @@ Forge (walk around: Lift, Anvil, Ledger, Quench, Kiln, Ember-Sight; wall rack = 
 | Quench (drill any enemy you have killed) | Yes |
 | Masks, weapons, sparks, whetstone tempers, health | No — run only |
 
-### The Forge's five stations
+### The Forge's six stations
 
 Each station's sheet is drawn as its own artifact rather than a menu — DOM + CSS (steel, planks, parchment, glass, fire) plus small canvases painted by `paintThumbs()` in `ui.js` using `G.drawGear`, `G.drawRackStrip` and `G.portrait` from `game.js` (the enemy portraits reuse the real in-game `drawEnemyShape`, so the journal and tank show the actual creatures).
 
@@ -46,6 +46,7 @@ Each station's sheet is drawn as its own artifact rather than a menu — DOM + C
 | The Anvil | a plank workbench: the rack rail (only gear you keep or have a blueprint for hangs on it — see the rack note below), cinders counter, delivered blueprints as cream papers with a seal icon, cost and a red ink stamp **Lay on the anvil** (or "N more cinders needed"), and what is already hung by kind. Reads "On the rack N · N papers on the bench", never a pool total | stamp a paper → it lies on the anvil in the Forge → STRIKE ×3 to smelt |
 | The Ledger | an open journal: left page = pages written / kills / blows witnessed (no denominators) and a grid of enemy tiles with ink-wash portraits and kill counts — one unnamed dashed "not yet written" tile while there is anything left to meet; right page = the selected entry: big portrait, lore, and every witnessed blow with its tell and wind-up time | tap a tile to turn to that entry |
 | The Quench | a glass tank: teal water, waterline, rising bubbles, the selected creature submerged in it, a readout of its kills / deaths / drills and the tells the Ledger has written, and a red valve handwheel **Release it**; specimen tags underneath switch the tank (the Ironbound is marked too heavy) | pick a specimen, turn the valve to drill it |
+| The Kiln | a squat brick oven between the Quench and the Ember-Sight (it only stands there once the Ironbound has been killed): dome, iron door, fire behind it, a pip per tier | stoke the fire with banked cinders — five tiers, each raising the odds gear offered to you comes out tempered (a tempered weapon deals +30% for the run, a tempered boon gives twice as much) |
 | The Ember-Sight | a standing brazier with animated flames and drifting embers beside smokey vision cards (gear seal, blueprint name, effect, carrier and cost). It never says how many blueprints exist: its sight grows with the Ledger — **one** vision while the fire is still learning (carrier unnamed: "Something down there is carrying it"), **two** once half the creatures are written, **three** once all of them are, and it only names a carrier you have actually met. With nothing owed it just says "Nothing is owed" | **Turn the brazier** re-rolls the visions |
 
 In the Forge room itself: the hanging signs show live state when you stand at a station (papers on the bench / pages written / things to drill / debts unpaid / runs and best time), the wall rack plate reads `WHAT YOU KEEP n` and **only gear you keep (lit) or have a blueprint for (dim) hangs on it** — one fixed slot per catalog item, so the wall fills in as you find things and new content can be added to `data.js` without any count needing to change. The coal heap plate reads `CINDERS n`, and the bottom hint names the station you are standing at.
@@ -73,7 +74,7 @@ Every enemy telegraphs with the same language, so learning one teaches you all:
 
 ### Build layer (0.1)
 
-2 weapons max (tap the weapon chip to swap) or one worn elite hull, 1 skill, 1 Mask for the run (chosen at the Threshold; more Ashwalks per run will raise it in 0.3). Starting weapon and starting skill are both chosen at the Lift from what you have smelted. Masks are rules, not numbers.
+2 weapons max (tap the weapon chip to swap) or one worn elite hull, 1 skill, up to 3 Masks (one off the plinths at each Ashwalk you pass — the Threshold and the mid-run Ashwalk). Starting weapon and starting skill are both chosen at the Lift from what you have smelted. Masks are rules, not numbers.
 
 - **Weapons (8):** Cleaver (starter) · Hook · Hatchet (thrown) · Pit Mace · Twinfang · Slag Flail (hits behind you) · Slag Pike (long reach) · Emberbow (flat, fast arrows)
 - **Skills (6):** Bellows (starter) · Kiln Toss · Sparkfall (burst around you) · Ember Dash (invulnerable dash that wounds) · Kiln Ward (3 s of glancing blows) · Slag Totem (spits embers for 6 s)

@@ -128,7 +128,7 @@ canvas#cv{position:absolute;inset:0 var(--sar,0px) 0 var(--sal,0px);width:calc(1
    lift control panel / workbench / open journal / cold tank / brazier. Built from DOM + CSS only
    (gradients, rivets, paper, ink) and small canvases painted by paintThumbs() in ui.js. */
 .sheet-inner.st{width:min(780px,100%);padding:0;background:transparent;border:none;box-shadow:none;border-radius:16px;}
-.stage{position:relative;border-radius:16px;overflow:hidden;padding:12px 14px 10px;box-shadow:0 20px 60px rgba(0,0,0,.65);}
+.stage{position:relative;border-radius:16px;overflow:hidden;padding:9px 14px 8px;box-shadow:0 20px 60px rgba(0,0,0,.65);}
 .stage button{font-family:inherit;}
 
 /* ---- The Lift: steel cage panel, floor lamps, a lever ---- */
@@ -136,8 +136,8 @@ canvas#cv{position:absolute;inset:0 var(--sar,0px) 0 var(--sal,0px);width:calc(1
   radial-gradient(120% 90% at 18% 0%,rgba(150,190,220,.10),transparent 60%),
   repeating-linear-gradient(90deg,rgba(255,255,255,.02) 0 2px,transparent 2px 5px),
   linear-gradient(180deg,#1a2733,#101821 55%,#0c131a);}
-.lift-strip{height:7px;margin:-12px -14px 10px;background:repeating-linear-gradient(45deg,#d9a12a 0 9px,#141a20 9px 18px);opacity:.85;}
-.lift-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:9px;flex-wrap:wrap;}
+.lift-strip{height:7px;margin:-9px -14px 8px;background:repeating-linear-gradient(45deg,#d9a12a 0 9px,#141a20 9px 18px);opacity:.85;}
+.lift-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px;flex-wrap:wrap;}
 .lift-plate{display:flex;flex-direction:column;padding:5px 14px 5px 12px;border:1px solid #3b5266;border-radius:6px;
   background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(0,0,0,.28));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 0 0 3px rgba(0,0,0,.18),0 2px 0 rgba(0,0,0,.5);}
@@ -149,23 +149,23 @@ canvas#cv{position:absolute;inset:0 var(--sar,0px) 0 var(--sal,0px);width:calc(1
 .odo span{font-size:7.5px;letter-spacing:.14em;text-transform:uppercase;color:#6d8ba3;}
 .odo b{font:700 13px/1.2 ui-monospace,Menlo,Consolas,monospace;color:#ffd58a;letter-spacing:.06em;}
 .lift-shaft{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;}
-.lamp{display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 2px 4px;border-radius:7px;
+.lamp{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px 3px;border-radius:7px;
   background:linear-gradient(180deg,#0c141b,#141e28);border:1px solid #243546;box-shadow:inset 0 1px 0 rgba(255,255,255,.05);}
-.lamp .bulb{width:12px;height:12px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#3d5062,#131b23 75%);box-shadow:inset 0 0 0 1px rgba(0,0,0,.6);}
+.lamp .bulb{width:11px;height:11px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#3d5062,#131b23 75%);box-shadow:inset 0 0 0 1px rgba(0,0,0,.6);}
 .lamp.on .bulb{background:radial-gradient(circle at 35% 30%,#fff3d8,#ffb347 55%,#b05a14 100%);box-shadow:0 0 9px 1px rgba(255,170,70,.6);}
 .lamp.in .bulb{background:radial-gradient(circle at 35% 30%,#e8f6ff,#7fb6d9 55%,#2f5e7c 100%);box-shadow:0 0 8px 1px rgba(140,200,235,.45);}
 .lamp b{font-size:10.5px;color:#dbe8f2;line-height:1.1;}
 .lamp em{font-style:normal;font-size:7px;letter-spacing:.1em;text-transform:uppercase;color:#6d8ba3;}
 .lamp.mid em{color:#a88a6a;}
 .lift-etch{font-size:9.5px;letter-spacing:.04em;color:#7a9ab0;margin:6px 0 7px;font-style:italic;line-height:1.35;}
-.hooks{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
-.hrow{margin-bottom:6px;min-width:0;}
+.hooks{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.hrow{margin-bottom:2px;min-width:0;}
 @media (max-width:600px){.hooks{grid-template-columns:1fr;}}
 .hlbl{display:block;font-size:7.5px;letter-spacing:.2em;text-transform:uppercase;color:#6d8ba3;margin:0 0 3px 2px;}
 .hscroll{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 4px;-webkit-overflow-scrolling:touch;min-width:0;}
 .hscroll::-webkit-scrollbar{height:4px;}
 .hscroll::-webkit-scrollbar-thumb{background:#2c3f50;border-radius:2px;}
-.hook{display:flex;gap:7px;align-items:flex-start;text-align:left;min-width:196px;max-width:224px;flex:0 0 auto;padding:6px 8px;border-radius:8px;
+.hook{display:flex;gap:7px;align-items:flex-start;text-align:left;min-width:196px;max-width:224px;flex:0 0 auto;padding:5px 7px;border-radius:8px;
   border:1px solid #2a3c4d;background:linear-gradient(180deg,#16212b,#0e161e);color:#cfe2ef;cursor:pointer;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 2px 4px rgba(0,0,0,.35);}
 .hook.sel{border-color:#ffb35c;box-shadow:inset 0 0 0 1px rgba(255,179,92,.45),0 0 14px rgba(255,150,60,.18);}
@@ -174,7 +174,7 @@ canvas#cv{position:absolute;inset:0 var(--sar,0px) 0 var(--sal,0px);width:calc(1
 .hk-t{display:flex;flex-direction:column;min-width:0;}
 .hk-k{font-size:7px;letter-spacing:.16em;text-transform:uppercase;color:#ffb35c;}
 .hk-n{font-size:12.5px;font-weight:700;color:#f2f8fc;letter-spacing:.02em;}
-.hk-d{font-size:10px;color:#93aec3;line-height:1.3;margin-top:1px;}
+.hk-d{font-size:10px;color:#93aec3;line-height:1.22;margin-top:1px;}
 .hk-s{font:10px/1.3 ui-monospace,Menlo,Consolas,monospace;color:#ffd58a;margin-top:3px;}
 .lift-bar{display:flex;align-items:center;gap:8px;position:sticky;bottom:-10px;margin:4px -14px -10px;padding:7px 14px 10px;
   background:linear-gradient(180deg,rgba(12,19,26,0),#0c131a 45%);}
@@ -405,7 +405,7 @@ canvas#cv{position:absolute;inset:0 var(--sar,0px) 0 var(--sal,0px);width:calc(1
 #hud-status canvas.mchip{width:20px;height:20px;display:block;border-radius:50%;background:rgba(30,18,10,.85);border:1px solid #5a3a1c;padding:1px;}
 
 /* ---------- Heat row (Lift) ---------- */
-.heatrow{display:flex;align-items:center;gap:8px;margin:8px 0 4px;padding:6px 10px;border:1px solid #2c3f50;border-radius:10px;background:rgba(10,20,28,.55);flex-wrap:wrap;}
+.heatrow{display:flex;align-items:center;gap:8px;margin:4px 0 2px;padding:4px 10px;border:1px solid #2c3f50;border-radius:10px;background:rgba(10,20,28,.55);flex-wrap:wrap;}
 .heatrow .hlbl{font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:#8fb0c4;}
 .hpips{display:flex;gap:5px;}
 .hpip{width:16px;height:16px;padding:0;border-radius:4px;border:1px solid #3b5366;background:rgba(8,16,22,.8);cursor:pointer;transform:rotate(45deg);}

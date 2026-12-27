@@ -206,7 +206,7 @@
     G.camX = 0; G.camXTarget = 0;
     room.enemies = [];
     for (const sp of room.spawns) {
-      const e = makeEnemy(sp.type, sp.col * TILE + 20, GROUND);
+      const e = makeEnemy(sp.type, sp.col * TILE + 20, GROUND, sp.elite);
       G.enemies.push(e);
     }
     room.cleared = G.enemies.length === 0;
@@ -223,10 +223,13 @@
     G.saveSoon();
   }
 
-  function makeEnemy(type, x, y) {
+  function makeEnemy(type, x, y, isElite) {
     const def = D.enemies[type];
     return {
       id: G.eid++, type: type, def: def, x: x, y: y, vx: 0, vy: 0, w: def.w, h: def.h, face: -1,
+      // elite is per-spawn (the E anchor) as well as per-type: a Vat Brute is an ordinary body in the Vats pool
+      // and the Vats' elite when it stands on the E anchor, so everything elite-keyed reads e.elite, not def.elite
+      elite: !!isElite || !!def.elite,
       hp: def.hp, maxhp: def.hp, state: 'chase', t: 0, atkId: null, atk: null, hitDone: false, hit2: false,
       cd: rnd(0.3, 0.9), flash: 0, staggerT: 0.22, hpShow: 0, dashDir: 1, dashLeft: 0, spawnT: 0.25
     };
@@ -705,6 +708,7 @@
   function cinderMul() { return D.HEAT.cinder[Math.min(D.HEAT.cinder.length - 1, runHeat())] || 1; }
   // 0.2 Kiln: opens the first time the Ironbound is killed; each tier raises the tempered odds
   function kilnOpen() { const L = G.meta.ledger && G.meta.ledger.ironbound; return !!(L && L.killed > 0); }
+  G.kilnOpen = kilnOpen; // the UI's tap path must honour the same gate the forge walk does
   function kilnOdds() { const t = G.meta.kiln || 0; return t > 0 ? (D.KILN.odds[t - 1] || 0) : 0; }
   G.kilnCost = function () { const t = G.meta.kiln || 0; return t >= D.KILN.costs.length ? null : D.KILN.costs[t]; };
   G.kilnTemper = function () {
@@ -832,7 +836,7 @@
     const d = Math.round(dmg * (crit ? 2 : 1));
     e.hp -= d; e.flash = 0.13; e.hpShow = 1;
     // 0.2 hull-swap: an elite in its last 15% goes down on one knee instead of dying — the hull is on offer
-    if (e.def.elite && e.hp > 0 && e.hp <= e.maxhp * 0.15 && !e.broken && !e.wasBroken && G.mode === 'run' && G.run && !G.run.hull && D.hulls && D.hulls[e.type]) {
+    if (e.elite && e.hp > 0 && e.hp <= e.maxhp * 0.15 && !e.broken && !e.wasBroken && G.mode === 'run' && G.run && !G.run.hull && D.hulls && D.hulls[e.type]) {
       e.broken = true; e.wasBroken = true; e.state = 'broken'; e.t = 0; e.atk = null; e.atkId = null; e.vx = 0;
       toast('It is on one knee — hold STRIKE to wear it, tap to strike it down');
       AW.sfx('bell'); shake(6);
@@ -850,8 +854,8 @@
 
   function killEnemy(e, p) {
     e.hp = 0; e.state = 'dead'; e.t = 0; e.vx = 0; e.atk = null;
-    shake(e.def.elite ? 12 : 5); hitstop(e.def.elite ? 0.12 : 0.06);
-    burst(e.x, e.y - e.h * 0.5, e.def.elite ? 34 : 14, '#ffb347', e.def.elite ? 360 : 240);
+    shake(e.elite ? 12 : 5); hitstop(e.elite ? 0.12 : 0.06);
+    burst(e.x, e.y - e.h * 0.5, e.elite ? 34 : 14, '#ffb347', e.elite ? 360 : 240);
     burst(e.x, e.y - e.h * 0.5, 6, '#fff3d0', 140);
     AW.sfx('ecoil');
     if (G.mode === 'run') onEnemyKilled(e);
@@ -866,7 +870,9 @@
     if (hasMask('feast')) healPlayer(4);
     const sp = def.spark; const n = Math.max(1, Math.round(rnd(sp[0], sp[1] + 0.99)));
     for (let i = 0; i < n; i++) dropPickup('spark', e.x, e.y - e.h * 0.5);
-    if (def.elite) { for (let i = 0; i < def.cinder; i++) dropPickup('cinder', e.x, e.y - e.h * 0.6); }
+    // an elite always leaves a handful of cinders: a type that is a normal body in its own pool (the Vat Brute
+    // carries cinder 0.5, with eliteCinder 3 for when it stands as the elite) still pays out on the E anchor
+    if (e.elite) { const n = Math.max(1, Math.round(def.eliteCinder != null ? def.eliteCinder : def.cinder)); for (let i = 0; i < n; i++) dropPickup('cinder', e.x, e.y - e.h * 0.6); }
     else if (Math.random() < def.cinder * (hasMask('gleaner') ? 2.2 : 1)) dropPickup('cinder', e.x, e.y - e.h * 0.5);
     // blueprint: a boss always leaves one (whatever it still carries, or the last debt it owes); others roll
     if (!G.room.bpDropped) {
@@ -878,7 +884,7 @@
       if (def.boss && !cands.length) {
         for (const id in D.blueprints) { const b = D.blueprints[id]; if (!m.blueprints[id].found && !m.blueprints[id].smelted) cands.push(id); }
       }
-      if (cands.length && (def.elite || Math.random() < (hasMask('huntersmark') ? 0.72 : 0.24))) {
+      if (cands.length && (e.elite || Math.random() < (hasMask('huntersmark') ? 0.72 : 0.24))) {
         G.room.bpDropped = true;
         dropPickup('bp', e.x, e.y - e.h * 0.6, U.pick(Math.random, cands));
       }
@@ -888,7 +894,7 @@
       // 0.3 C4: the boss's death opens the Lift for the next stratum even before the Ashwalk is reached
       G.unlockDepth(run.depth);
     }
-    if (def.elite) {
+    if (e.elite) {
       if (!def.boss) toast(def.name + ' settles.');
       // 0.2 Heat: beat it at your highest unlocked Heat and it leaves a Coal that opens the next tier
       if (run.heat >= (m.heatMax || 0) && (m.heatMax || 0) < D.HEAT.max) {
@@ -1130,7 +1136,7 @@
       const rec = a.recover + (a.second || 0) * (e.hit2 ? 0.5 : 0);
       if (e.t >= rec) {
         e.state = 'chase'; e.t = 0; e.atk = null; e.atkId = null; e.windMul = 1;
-        e.cd = rnd(0.35, 0.85) * (e.def.elite ? 1.1 : 1) * (def.ai && def.ai.kind === 'boss' ? bossPhase(e).cdMul : 1);
+        e.cd = rnd(0.35, 0.85) * (e.elite ? 1.1 : 1) * (def.ai && def.ai.kind === 'boss' ? bossPhase(e).cdMul : 1);
       }
     }
     e.x = clamp(e.x, 22, ROOM_W - 22);
@@ -2873,7 +2879,8 @@
       ctx.fillStyle = g0; ctx.beginPath(); ctx.arc(x, gy, gr, 0, 6.3); ctx.fill();
     }
     let pk = 0;
-    if (e.state === 'windup' && e.atk) pk = clamp(e.t / e.atk.windup, 0, 1);
+    // the wind-up is scaled by windMul on a boss's later phases: measure against the real wind-up, not the base one
+    if (e.state === 'windup' && e.atk) pk = clamp(e.t / (e.atk.windup * (e.windMul || 1)), 0, 1);
     else if (e.state === 'strike') pk = 1;
     ctx.translate(x, y + bob);
     ctx.scale(e.face, 1);
@@ -2883,16 +2890,18 @@
     ctx.restore();
 
     // hp bar for elite or recently damaged
-    if (!dying && (def.elite || e.hpShow > 0)) {
+    if (!dying && (e.elite || e.hpShow > 0)) {
       const w = e.w + 10, x0 = e.x - w / 2, y0 = e.y - e.h - 16;
       ctx.fillStyle = 'rgba(6,9,12,.85)'; ctx.fillRect(x0, y0, w, 5);
-      ctx.fillStyle = def.elite ? '#ff8a2a' : '#ffd08a'; ctx.fillRect(x0, y0, w * Math.max(0, e.hp / e.maxhp), 5);
+      ctx.fillStyle = e.elite ? '#ff8a2a' : '#ffd08a'; ctx.fillRect(x0, y0, w * Math.max(0, e.hp / e.maxhp), 5);
     }
   }
 
   // the shared tell vocabulary: glint (melee) / orb (ranged) / ring (ground)
   function drawTell(ctx, e) {
-    const a = e.atk, k = clamp(e.t / a.windup, 0, 1), peak = k > 0.86;
+    // a boss's later phases wind up faster (windMul); the tell must still fill across the real wind-up so its
+    // red peak lands right before the blow — against the base windup it stalled at 0.86 / 0.72 and never peaked
+    const a = e.atk, k = clamp(e.t / (a.windup * (e.windMul || 1)), 0, 1), peak = k > 0.86;
     const bx = e.x, ground = e.y;
     if (a.tell === 'glint') {
       const reach = (a.reach || 100) * 1.0, h = a.h || 50;
