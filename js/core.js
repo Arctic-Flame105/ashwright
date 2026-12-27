@@ -28,7 +28,7 @@ window.AW = window.AW || {};
     Object.keys(AW.DATA.blueprints).forEach(id => { bp[id] = { found: false, smelted: false }; });
     return {
       v: 1, cinders: 0, totalCinders: 0, runs: 0, deaths: 0, clears: 0,
-      bestTime: null, heat: 0, heatMax: 0, kiln: 0, intro: false,
+      bestTime: null, heat: 0, heatMax: 0, kiln: 0, intro: false, depth: 1, // depth = deepest stratum the Lift can reach (1-based)
       ledger: {},           // enemyId -> {seen, killed, deaths, attacks:{id:true}, lastKillerAttack}
       blueprints: bp,
       stats: { kills: 0, vaultsSwift: 0, vaultsUnbroken: 0, blueprintsDelivered: 0 },
@@ -52,6 +52,10 @@ window.AW = window.AW || {};
       out.stats = Object.assign({}, d.stats, m.stats || {});
       out.ledger = m.ledger || {};
       out.flags = Object.assign({}, m.flags || {});
+      // depth is clamped to the strata this build actually has (an old save has none: 1)
+      const nStrata = (AW.DATA && AW.DATA.strata && AW.DATA.strata.length) || 1;
+      out.depth = Math.max(1, Math.min(nStrata, m.depth || 1));
+      if (out.flags.startStratum) out.flags.startStratum = Math.max(1, Math.min(out.depth, out.flags.startStratum));
       return out;
     } catch (e) { return AW.defaultMeta(); }
   };

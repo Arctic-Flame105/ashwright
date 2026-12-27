@@ -18,6 +18,29 @@
 
   // ---------------------------------------------------------------- helpers
   function hasMask(id) { return !!(G.run && G.run.masks.indexOf(id) >= 0); }
+  // 0.3 strata: the stratum at a depth, and how deep the game goes
+  function strata() { return D.strata && D.strata.length ? D.strata : [{ id: 'slag', name: 'THE SLAGFIELDS', short: 'Slagfields' }]; }
+  function stratumAt(depth) { const S = strata(); return S[Math.max(0, Math.min(S.length - 1, depth | 0))] || S[0]; }
+  function lastDepth() { return strata().length - 1; }
+  function weightedPick(list) { let r = Math.random(), acc = 0; for (const it of list) { acc += it[1]; if (r < acc) return it[0]; } return list[list.length - 1][0]; }
+  // boss phases: the last entry whose `at` the hp fraction is at or under (phases[0] is full health)
+  function bossPhase(e) {
+    const ph = e.def.phases; if (!ph || !ph.length) return { wind: 1, cdMul: 1, close: [], far: [] };
+    const frac = e.hp / e.maxhp; let out = ph[0];
+    for (const q of ph) if (frac <= (q.at == null ? 1.01 : q.at)) out = q;
+    return out;
+  }
+  // raise the deepest stratum the Lift can reach (depth is 1-based in meta)
+  G.unlockDepth = function (depthIdx) {
+    const nd = Math.min(strata().length, depthIdx + 2);
+    if ((G.meta.depth || 1) < nd) {
+      G.meta.depth = nd; G.saveSoon();
+      toast('The lift can go deeper — ' + stratumAt(nd - 1).name.toLowerCase());
+      AW.sfx('unlock');
+      return true;
+    }
+    return false;
+  };
   function newPlayer(x, y) {
     return {
       x: x, y: y, vx: 0, vy: 0, w: 26, h: 38, face: 1, onGround: false, onPlatform: false, platformStand: false,
@@ -117,8 +140,11 @@
     const pick = (ref, kind, fallback) => (unlocked.some(g => g.kind === kind && g.ref === ref) ? ref : fallback);
     G.startWeapon = pick(G.startWeapon, 'weapon', 'cleaver');
     G.startSkill = pick(G.startSkill, 'skill', 'bellows');
+    // 0.3: the Lift descends only as deep as meta.depth has unlocked (flags.startStratum is 1-based)
+    const pickD = Math.min(G.meta.depth || 1, (G.meta.flags && G.meta.flags.startStratum) || 1);
+    const startDepth = Math.max(0, Math.min(lastDepth(), pickD - 1));
     const run = {
-      seed: U.newSeed(), depth: 0, rooms: null, roomIdx: 0, t: 0, unbroken: true, afterburnT: 0,
+      seed: U.newSeed(), depth: startDepth, rooms: null, roomIdx: 0, roomTotal: D.ROOM_COUNT || 6, t: 0, unbroken: true, afterburnT: 0,
       hp: D.START_HP, maxhp: D.START_HP, sparks: 0, cindersHeld: 0, carried: null, kills: 0,
       weapons: [G.startWeapon], curW: 0, skill: G.startSkill, masks: [], skillCD: 0, wb: 0, hull: null,
       heat: Math.min(G.meta.heatMax || 0, D.HEAT.max, Math.max(0, G.meta.heat || 0)), tempered: {}, newAttacks: {}, seenEnemy: {}
@@ -147,6 +173,7 @@
     const run = G.run;
     run.rooms = AW.Gen.build(run.seed, run.depth).rooms;
     run.t = 0; run.unbroken = true;
+    run.roomTotal = D.ROOM_COUNT || 6; // one room per column, whatever the forks
     G.player.hp = run.hp; // no full heal here: the Threshold mends (and Heat's mend cost means something when you arrive hurt)
     run.roomIdx = 0;
     loadRoom(0);
@@ -163,6 +190,7 @@
   // ---------------------------------------------------------------- rooms
   function loadRoom(i) {
     const run = G.run, room = run.rooms[i];
+    run.roomIdx = i;
     G.room = room;
     G.enemies = []; G.projs = []; G.pickups = []; G.fires = []; G.particles = []; G.texts = []; G.totems = [];
     room.bpDropped = false;
@@ -204,12 +232,18 @@
     };
   }
 
+  // the way out of a cleared room: the read-through of its `next` column (empty = the stratum is done)
+  function goRoom(i) { loadRoom(i); AW.sfx('ui'); }
   function enterNext() {
-    const run = G.run;
-    if (run.roomIdx + 1 >= run.rooms.length) { G.reachAshwalk(); return; }
-    run.roomIdx++;
-    loadRoom(run.roomIdx);
-    AW.sfx('ui');
+    const run = G.run, room = G.room;
+    const nxt = (room && room.next) || [];
+    if (!nxt.length) {
+      // 0.3 C3: the last room of a stratum that is not the deepest leads to a mid-run Ashwalk
+      if (run.depth < lastDepth()) enterAshwalk('between');
+      else G.reachAshwalk();
+      return;
+    }
+    goRoom(nxt[0]);
   }
 
   G.reachAshwalk = function () {
@@ -225,6 +259,8 @@
     m.cinders += banked; m.totalCinders += banked;
     res.totalCinders = m.cinders;
     if (m.bestTime == null || run.t < m.bestTime) m.bestTime = run.t;
+    // 0.3: reaching the Ashwalk of the deepest stratum clears it — the Lift goes one stratum deeper
+    if (run.depth >= lastDepth()) G.unlockDepth(run.depth);
     run.cindersHeld = 0; run.carried = null;
     G.saveSoon();
     AW.sfx('bell');
@@ -243,19 +279,22 @@
     return g;
   }
 
+  // phase: 'entry' (the Threshold before a stratum) · 'between' (the mid-run Ashwalk, 0.3 C3: mends, one mask) ·
+  //        'exit' (the Ashwalk after the last room of the run: banks, delivers, vaults, whetstone, home)
   function enterAshwalk(phase, res) {
     const run = G.run;
     if (!run) return;
-    G.ash = { phase: phase, res: res || null, offer: [], taken: null, opened: {}, t: 0 };
-    if (phase === 'entry') {
-      G.ash.offer = G.maskOffer(3);
-      // hull mended at the threshold — less of it mends the hotter you came down
+    G.ash = { phase: phase, res: res || null, offer: [], taken: null, opened: {}, t: 0, seed: 0 };
+    if (phase === 'entry' || phase === 'between') {
+      // one mask off the plinths while you wear fewer than three (the Threshold is the first of these)
+      G.ash.offer = run.masks.length < 3 ? G.maskOffer(3) : [];
+      // hull mended at the Ashwalk — less of it mends the hotter you came down (Heat's mend cost bites here now)
       const mend = Math.round(run.maxhp * Math.max(0.2, 1 - D.HEAT.mend * ((run && run.heat) || 0)));
       run.hp = Math.min(run.maxhp, run.hp + mend);
     }
     G.room = {
       index: -1, purpose: 'ashwalk', tileId: 'ashwalk', grid: ashGrid(),
-      props: makeProps(phase === 'exit' ? 7717 : 4242), spawns: [], cleared: true, chestOpen: true,
+      props: makeProps(phase === 'exit' ? 7717 : phase === 'between' ? 5151 : 4242), spawns: [], cleared: true, chestOpen: true,
       urns: [], shrines: [], hazards: []
     };
     G.enemies = []; G.projs = []; G.pickups = []; G.fires = []; G.particles = []; G.texts = []; G.totems = [];
@@ -265,8 +304,19 @@
     G.mode = 'ash'; G.paused = false;
   }
 
+  // the right door of the mid-run Ashwalk: down one stratum, fresh clock, held hull and everything else kept
+  G.descendDeeper = function () {
+    const run = G.run; if (!run) return;
+    if (run.depth >= lastDepth()) { G.reachAshwalk(); return; }
+    run.depth++;
+    AW.sfx('ui');
+    toast('Down again — ' + stratumAt(run.depth).name.toLowerCase());
+    G.enterStratum();
+  };
+
   function takeMask(i) {
     const A = G.ash, run = G.run;
+    if (!A || !A.offer) return;
     const id = A.offer[i];
     if (!id || A.taken != null) return;
     A.taken = i;
@@ -299,12 +349,14 @@
     const act = In.pressed.attack || In.pressed.use;
     if (act && tryPickGear()) { return; }
     if (p.x > ASH_DOOR - 26) {
-      if (A.phase === 'entry') G.enterStratum(); else G.returnToForge();
+      if (A.phase === 'entry') G.enterStratum();
+      else if (A.phase === 'between') G.descendDeeper();
+      else G.returnToForge();
       return;
     }
-    if (A.phase === 'entry') {
+    if (A.phase === 'entry' || A.phase === 'between') {
       // walk up to a plinth and press STRIKE to lift the mask off it
-      if (A.taken == null && p.onGround && act) {
+      if (A.taken == null && p.onGround && act && A.offer.length) {
         for (let i = 0; i < A.offer.length; i++) if (Math.abs(p.x - ASH_PLINTH[i]) < 40) { takeMask(i); break; }
       }
       return;
@@ -464,16 +516,19 @@
     p.hp = 0;
     G.mode = 'dying'; G.dieT = 0;
     m.deaths++;
+    // 0.3: a room's place on the path is its column + 1 (a fork column holds two rooms, only one is visited)
+    const roomNo = G.room && G.room.col != null ? G.room.col + 1 : run.roomIdx + 1;
+    const rooms = run.roomTotal || (D.ROOM_COUNT || 6);
     if (killerType) {
       const L = m.ledger[killerType] || (m.ledger[killerType] = { seen: true, killed: 0, deaths: 0, attacks: {} });
       L.deaths++; if (atkId) L.lastAttack = atkId;
       G.dieInfo = {
         killer: killerType, attack: atkId, newAttack: !!(atkId && run.newAttacks[killerType + ':' + atkId]),
-        deaths: L.deaths, cindersLost: run.cindersHeld, bpLost: run.carried, time: run.t, room: run.roomIdx + 1,
-        rooms: run.rooms.length, kills: run.kills, depth: run.depth
+        deaths: L.deaths, cindersLost: run.cindersHeld, bpLost: run.carried, time: run.t, room: roomNo,
+        rooms: rooms, kills: run.kills, depth: run.depth
       };
     } else {
-      G.dieInfo = { killer: null, attack: null, newAttack: false, deaths: 0, cindersLost: run.cindersHeld, bpLost: run.carried, time: run.t, room: run.roomIdx + 1, rooms: run.rooms.length, kills: run.kills };
+      G.dieInfo = { killer: null, attack: null, newAttack: false, deaths: 0, cindersLost: run.cindersHeld, bpLost: run.carried, time: run.t, room: roomNo, rooms: rooms, kills: run.kills, depth: run.depth };
     }
     G.saveSoon();
     AW.sfx('die');
@@ -635,7 +690,7 @@
     burst(p.x, p.y - 30, 30, '#ffb347', 320); ringFx(p.x, p.y - 16, 62, '#ff9a3a');
     burst(p.x, p.y - 20, 12, '#fff3d0', 180);
     AW.sfx('slam'); AW.sfx('unlock');
-    toast('You wear the Ironbound — ' + h.name);
+    toast('You wear the hull — ' + h.name);
   };
   function reachMul() { return hasMask('longarm') ? 1.22 : 1; }
   function dmgMul() {
@@ -813,20 +868,28 @@
     for (let i = 0; i < n; i++) dropPickup('spark', e.x, e.y - e.h * 0.5);
     if (def.elite) { for (let i = 0; i < def.cinder; i++) dropPickup('cinder', e.x, e.y - e.h * 0.6); }
     else if (Math.random() < def.cinder * (hasMask('gleaner') ? 2.2 : 1)) dropPickup('cinder', e.x, e.y - e.h * 0.5);
-    // blueprint
+    // blueprint: a boss always leaves one (whatever it still carries, or the last debt it owes); others roll
     if (!G.room.bpDropped) {
       const cands = [];
       for (const id in D.blueprints) {
         const b = D.blueprints[id];
         if (b.carriers.indexOf(e.type) >= 0 && !m.blueprints[id].found && !m.blueprints[id].smelted) cands.push(id);
       }
+      if (def.boss && !cands.length) {
+        for (const id in D.blueprints) { const b = D.blueprints[id]; if (!m.blueprints[id].found && !m.blueprints[id].smelted) cands.push(id); }
+      }
       if (cands.length && (def.elite || Math.random() < (hasMask('huntersmark') ? 0.72 : 0.24))) {
         G.room.bpDropped = true;
         dropPickup('bp', e.x, e.y - e.h * 0.6, U.pick(Math.random, cands));
       }
     }
+    if (def.boss) {
+      toast(def.name + ' goes dark.');
+      // 0.3 C4: the boss's death opens the Lift for the next stratum even before the Ashwalk is reached
+      G.unlockDepth(run.depth);
+    }
     if (def.elite) {
-      toast('The Ironbound settles.');
+      if (!def.boss) toast(def.name + ' settles.');
       // 0.2 Heat: beat it at your highest unlocked Heat and it leaves a Coal that opens the next tier
       if (run.heat >= (m.heatMax || 0) && (m.heatMax || 0) < D.HEAT.max) {
         m.heatMax = (m.heatMax || 0) + 1;
@@ -1024,39 +1087,51 @@
       e.x += e.vx * dt; e.vx *= 0.86;
       if (e.t >= e.staggerT) { e.state = 'chase'; e.t = 0; }
     } else if (e.state === 'chase') {
+      // 0.3: the chase is data-driven (def.ai) — new enemies pick a kind and their blows in data.js
       e.vx = 0;
-      if (e.type === 'scrap') {
-        if (adx > 64) { e.x += dir * def.speed * dt; e.face = dir; }
+      const ai = def.ai || {};
+      if (ai.kind === 'melee') {
+        if (adx > (ai.walk || 64)) { e.x += dir * def.speed * dt; e.face = dir; }
         else e.face = dir;
-        if (adx < 88 && Math.abs(p.y - e.y) < 70 && e.cd <= 0) beginAttack(e, Math.random() < 0.62 ? 'heave' : 'sweep', dir);
-      } else if (e.type === 'spitter') {
-        if (adx < 165) { e.x -= dir * def.speed * dt; e.face = dir; }
-        else if (adx > 330) { e.x += dir * def.speed * dt; e.face = dir; }
+        if (adx < (ai.hit || 88) && Math.abs(p.y - e.y) < 70 && e.cd <= 0) beginAttack(e, weightedPick(ai.atks), dir);
+      } else if (ai.kind === 'keep') {
+        if (adx < ai.near) { e.x -= dir * def.speed * dt; e.face = dir; }
+        else if (adx > ai.far) { e.x += dir * def.speed * dt; e.face = dir; }
         else e.face = dir;
-        if (adx > 110 && adx < 430 && e.cd <= 0) beginAttack(e, 'spit', dir);
-      } else if (e.type === 'hound') {
-        if (adx > 70) { e.x += dir * def.speed * dt; e.face = dir; }
+        if (adx > ai.min && adx < ai.max && e.cd <= 0) beginAttack(e, ai.atk, dir);
+      } else if (ai.kind === 'dash') {
+        if (adx > ai.near) { e.x += dir * def.speed * dt; e.face = dir; }
         else e.face = dir;
-        if (adx < 250 && adx > 50 && e.cd <= 0) beginAttack(e, 'lunge', dir);
-      } else if (e.type === 'ironbound') {
-        if (adx > 80) { e.x += dir * def.speed * dt; e.face = dir; }
+        if (adx < ai.max && adx > ai.min && e.cd <= 0) beginAttack(e, ai.atk, dir);
+      } else if (ai.kind === 'elite') {
+        if (adx > ai.walk) { e.x += dir * def.speed * dt; e.face = dir; }
         else e.face = dir;
         if (e.cd <= 0) {
-          if (adx < 132) beginAttack(e, Math.random() < 0.55 ? 'slam' : 'cleave', dir);
-          else if (adx < 420) beginAttack(e, Math.random() < 0.6 ? 'charge' : 'slam', dir);
+          if (adx < ai.close) beginAttack(e, weightedPick(ai.closeAtks), dir);
+          else if (adx < ai.far) beginAttack(e, weightedPick(ai.farAtks), dir);
+        }
+      } else if (ai.kind === 'boss') {
+        const ph = bossPhase(e);
+        if (adx > 110) { e.x += dir * def.speed * (ph.speed || 1) * dt; e.face = dir; }
+        else e.face = dir;
+        if (e.cd <= 0) {
+          if (adx < 150) beginAttack(e, weightedPick(ph.close), dir);
+          else if (adx < 460) beginAttack(e, weightedPick(ph.far), dir);
         }
       }
     } else if (e.state === 'windup') {
       const a = e.atk;
-      if (e.type === 'ironbound' && e.atkId === 'charge') { /* face locked */ }
-      if (e.t >= a.windup) beginStrike(e);
+      if (e.t >= a.windup * (e.windMul || 1)) beginStrike(e);
     } else if (e.state === 'strike') {
       strikeTick(e, dt, dir);
     } else if (e.state === 'recover') {
       const a = e.atk;
       e.x += e.vx * dt; e.vx *= 0.84;
       const rec = a.recover + (a.second || 0) * (e.hit2 ? 0.5 : 0);
-      if (e.t >= rec) { e.state = 'chase'; e.t = 0; e.atk = null; e.atkId = null; e.cd = rnd(0.35, 0.85) * (e.def.elite ? 1.1 : 1); }
+      if (e.t >= rec) {
+        e.state = 'chase'; e.t = 0; e.atk = null; e.atkId = null; e.windMul = 1;
+        e.cd = rnd(0.35, 0.85) * (e.def.elite ? 1.1 : 1) * (def.ai && def.ai.kind === 'boss' ? bossPhase(e).cdMul : 1);
+      }
     }
     e.x = clamp(e.x, 22, ROOM_W - 22);
     e.y = GROUND;
@@ -1065,6 +1140,8 @@
   function beginAttack(e, atkId, dir) {
     const a = e.def.attacks[atkId];
     e.state = 'windup'; e.t = 0; e.atkId = atkId; e.atk = a; e.face = dir; e.hitDone = false; e.hit2 = false;
+    // a boss winds up faster in its later phases (the tell still shows the whole wind-up)
+    e.windMul = e.def.ai && e.def.ai.kind === 'boss' ? bossPhase(e).wind : 1;
     // knowledge: this attack is now in the Ledger; flag if it was new
     let L = G.meta.ledger[e.type];
     if (!L) L = G.meta.ledger[e.type] = { seen: true, killed: 0, deaths: 0, attacks: {} };
@@ -1076,26 +1153,28 @@
     }
   }
 
+  // 0.3: the strike is picked by the attack's `kind` (data.js), not by the enemy's type — so a new enemy
+  // can reuse melee / shots / dash / slam / cleave with zero code here.
+  const pbox = p => ({ x: p.x - p.w / 2, y: p.y - p.h, w: p.w, h: p.h });
   function beginStrike(e) {
-    const a = e.atk;
+    const a = e.atk, kind = a.kind;
     e.state = 'strike'; e.t = 0;
-    if (e.type === 'spitter') {
+    if (kind === 'shots') {
       e.shotN = 0; e.shotT = 0;
-    } else if (e.type === 'hound' || (e.type === 'ironbound' && e.atkId === 'charge')) {
-      e.dashDir = e.face; e.dashLeft = Math.min(a.range || 240, 400); e.vx = e.dashDir * a.speed;
+      e.strikeDur = 0.1;
+    } else if (kind === 'dash') {
+      e.dashDir = e.face; e.dashLeft = Math.min(a.range || 240, 420); e.vx = e.dashDir * a.speed;
       e.strikeDur = (a.range || 240) / a.speed;
-    } else if (e.type === 'ironbound' && e.atkId === 'slam') {
+    } else if (kind === 'slam') {
       // AoE lands now
-      const cx = e.x + e.face * 26;
+      const p = G.player;
+      const cx = e.x + e.face * (a.off == null ? 26 : a.off);
       ringFx(cx, GROUND, a.radius, '#ffb347');
       shake(10); hitstop(0.05); AW.sfx('slam');
-      if (Math.abs(p2().x - cx) < a.radius && p2().y > GROUND - 90) hurtPlayer(a.dmg, e.type, e.atkId, cx);
+      if (Math.abs(p.x - cx) < a.radius && p.y > GROUND - 90) hurtPlayer(a.dmg, e.type, e.atkId, cx);
       e.vx = 0;
       e.strikeDur = a.active;
-      e.cleaveNext = -1;
-    } else if (e.type === 'ironbound' && e.atkId === 'cleave') {
-      e.strikeDur = a.active;
-    } else if (e.type === 'scrap') {
+    } else if (kind === 'melee' || kind === 'cleave') {
       e.strikeDur = a.active;
     } else {
       e.strikeDur = 0.1;
@@ -1104,48 +1183,42 @@
   function p2() { return G.player; }
 
   function strikeTick(e, dt, dir) {
-    const a = e.atk, p = G.player;
-    if (e.type === 'scrap') {
+    const a = e.atk, p = G.player, kind = a.kind;
+    if (kind === 'melee') {
       if (!e.hitDone && e.t <= a.active) {
         const reach = a.reach, box = { x: e.face > 0 ? e.x : e.x - reach, y: e.y - (a.h || 50) - 6, w: reach, h: a.h || 50 };
-        if (U.aabb(box, { x: p.x - p.w / 2, y: p.y - p.h, w: p.w, h: p.h })) { e.hitDone = true; hurtPlayer(a.dmg, e.type, e.atkId, e.x); }
+        if (U.aabb(box, pbox(p))) { e.hitDone = true; hurtPlayer(a.dmg, e.type, e.atkId, e.x); }
       }
       if (e.t >= e.strikeDur) { e.state = 'recover'; e.t = 0; }
-    } else if (e.type === 'spitter') {
+    } else if (kind === 'shots') {
       if (e.shotN < a.shots) {
         e.shotT -= dt;
         if (e.shotT <= 0) {
           e.shotT = a.gap; e.shotN++;
           const dirx = sgn(p.x - e.x) || e.face;
           const sy = e.y - e.h * 0.62;
-          G.projs.push({ type: 'orb', x: e.x + dirx * 16, y: sy, vx: dirx * a.projSpeed, vy: (p.y - 24 - sy) / Math.max(0.2, Math.abs(p.x - e.x) / a.projSpeed), dmg: a.dmg, from: 'enemy', life: 3.2, r: 9, src: e.type, srcAtk: e.atkId });
+          G.projs.push({ type: 'orb', x: e.x + dirx * 16, y: sy, vx: dirx * a.projSpeed, vy: (p.y - 24 - sy) / Math.max(0.2, Math.abs(p.x - e.x) / a.projSpeed), dmg: a.dmg, from: 'enemy', life: 3.2, r: a.r || 9, src: e.type, srcAtk: e.atkId });
           AW.sfx('swing');
         }
       }
       if (e.t >= e.strikeDur + 0.02) { e.state = 'recover'; e.t = 0; }
-    } else if (e.type === 'hound' || e.type === 'ironbound') {
-      // dash
-      if (e.atkId === 'cleave') {
-        const box = { x: e.face > 0 ? e.x - 10 : e.x - a.reach + 10, y: e.y - a.h - 6, w: a.reach, h: a.h };
-        if (!e.hitDone && U.aabb(box, { x: p.x - p.w / 2, y: p.y - p.h, w: p.w, h: p.h })) { e.hitDone = true; hurtPlayer(a.dmg, e.type, e.atkId, e.x); }
-        if (e.t >= a.active && !e.hit2) { e.hit2 = true; e.hitDone = false; }
-        if (e.t >= a.active + (a.second || 0)) { e.state = 'recover'; e.t = 0; }
-        return;
-      }
-      if (e.type === 'ironbound' && e.atkId === 'slam') {
-        if (e.t >= e.strikeDur) { e.state = 'recover'; e.t = 0; }
-        return;
-      }
+    } else if (kind === 'cleave') {
+      const box = { x: e.face > 0 ? e.x - 10 : e.x - a.reach + 10, y: e.y - a.h - 6, w: a.reach, h: a.h };
+      if (!e.hitDone && U.aabb(box, pbox(p))) { e.hitDone = true; hurtPlayer(a.dmg, e.type, e.atkId, e.x); }
+      if (e.t >= a.active && !e.hit2) { e.hit2 = true; e.hitDone = false; }
+      if (e.t >= a.active + (a.second || 0)) { e.state = 'recover'; e.t = 0; }
+    } else if (kind === 'slam') {
+      if (e.t >= e.strikeDur) { e.state = 'recover'; e.t = 0; }
+    } else if (kind === 'dash') {
       // dash movement
       e.x += e.vx * dt;
       if (e.vx > 0) e.x = Math.min(e.x, ROOM_W - 26); else e.x = Math.max(e.x, 26);
       // wall stop
       const c = Math.floor((e.x + sgn(e.vx) * e.w / 2) / TILE), r = Math.floor((GROUND - 20) / TILE);
       const hitWall = c < 0 || c >= COLS || G.room.grid[r][c] === '#';
-      const box = e.atkId === 'charge' && e.type === 'ironbound'
-        ? { x: e.x - e.w / 2 - 8, y: e.y - e.h, w: e.w + 16, h: e.h + 8 }
-        : { x: e.x - e.w / 2 - 14, y: e.y - e.h - 8, w: e.w + 28, h: e.h + 10 };
-      if (!e.hitDone && U.aabb(box, { x: p.x - p.w / 2, y: p.y - p.h, w: p.w, h: p.h })) { e.hitDone = true; hurtPlayer(a.dmg, e.type, e.atkId, e.x); }
+      const pad = a.hitPad == null ? 14 : a.hitPad;
+      const box = { x: e.x - e.w / 2 - pad, y: e.y - e.h - 8, w: e.w + pad * 2, h: e.h + 10 };
+      if (!e.hitDone && U.aabb(box, pbox(p))) { e.hitDone = true; hurtPlayer(a.dmg, e.type, e.atkId, e.x); }
       if (hitWall || e.t >= e.strikeDur) { e.vx = 0; e.state = 'recover'; e.t = 0; }
       if (Math.random() < 0.6) addP({ x: e.x, y: GROUND - 4, vx: rnd(-40, 40), vy: rnd(-70, -20), life: 0.3, max: 0.3, size: rnd(2, 4), color: '#6b4a33', grav: 80 });
     } else {
@@ -1184,7 +1257,9 @@
     if (!alive && !room.cleared) {
       room.cleared = true;
       AW.sfx('bell');
-      toast(run.roomIdx + 1 >= run.rooms.length ? 'The way up is open.' : 'Clear. Keep going.');
+      const nxt = room.next || [];
+      toast(!nxt.length ? (run.depth >= lastDepth() ? 'The way up is open.' : 'The way on is open.')
+        : (room.isFork ? 'Clear. Two doors — take one.' : 'Clear. Keep going.'));
     }
     if (room.chest && !room.chestOpen && room.cleared) {
       const cx = room.chest.col * TILE + 20;
@@ -1195,8 +1270,33 @@
         toast('Take one — stand at it and STRIKE');
       }
     }
+    if (!room.cleared || G.paused) return;
+    // 0.3 C5: a fork room's way out is two doors, each taken on purpose — stand at one and press STRIKE
+    if (room.isFork && room.exits && room.exits.length && room.next && room.next.length > 1) {
+      if ((In.pressed.attack || In.pressed.use) && p.onGround) {
+        for (let i = 0; i < room.exits.length && i < room.next.length; i++) {
+          const dx = room.exits[i].col * TILE + 20;
+          if (Math.abs(p.x - dx) < 34) { goRoom(room.next[i]); return; }
+        }
+      }
+      return;
+    }
     const exitX = room.exit ? room.exit.col * TILE + 20 : ROOM_W - 30;
-    if (room.cleared && p.x > exitX - 12 && !G.paused) enterNext();
+    if (p.x > exitX - 12) enterNext();
+  }
+
+  // where the way out of this room is drawn (a fork room draws both doors with what each one promises)
+  function roomDoors(room) {
+    const out = [];
+    if (room.isFork && room.exits && room.exits.length && room.next && room.next.length > 1) {
+      for (let i = 0; i < room.exits.length && i < room.next.length; i++) {
+        const dest = G.run && G.run.rooms ? G.run.rooms[room.next[i]] : null;
+        out.push({ x: room.exits[i].col * TILE + 20, label: dest ? (D.doorLabel[dest.purpose] || '') : '' });
+      }
+      return out;
+    }
+    out.push({ x: room.exit ? room.exit.col * TILE + 20 : ROOM_W - 30, label: '' });
+    return out;
   }
 
   // things you can touch in a room besides enemies: shrines (one boon of two) and floor spikes
@@ -1822,7 +1922,7 @@
     const A = G.ash, p = G.player, run = G.run;
     if (!A) return;
     const y = GROUND;
-    if (A.phase === 'entry') {
+    if (A.phase === 'entry' || A.phase === 'between') {
       for (let i = 0; i < A.offer.length; i++) {
         const x = ASH_PLINTH[i], id = A.offer[i], def = D.masks[id];
         const live = A.taken == null || A.taken === i;
@@ -1854,7 +1954,12 @@
       if (run) drawWhetstone(ctx, run);
     }
     drawExitDoor(ctx, ASH_DOOR);
-    if (p && Math.abs(p.x - ASH_DOOR) < 130) drawPlate(ctx, A.phase === 'entry' ? 'THE WAY DOWN' : 'RETURN TO THE FORGE', ASH_DOOR, y - 132, 'rgba(20,14,11,.92)', '#ffe6c4', 'rgba(255,196,120,.55)');
+    if (p && Math.abs(p.x - ASH_DOOR) < 130) {
+      const dl = A.phase === 'exit' ? 'RETURN TO THE FORGE'
+        : A.phase === 'between' ? 'DEEPER \u00b7 ' + stratumAt((run ? run.depth : 0) + 1).name
+        : 'THE WAY DOWN';
+      drawPlate(ctx, dl, ASH_DOOR, y - 132, 'rgba(20,14,11,.92)', '#ffe6c4', 'rgba(255,196,120,.55)');
+    }
   }
 
   function drawRunSlate(ctx, res) {
@@ -1956,11 +2061,21 @@
     drawTiles(ctx, G.room.grid);
     drawMist(ctx);
     drawGroundBand(ctx);
-    // exit
+    // exit: one door you walk into, or a fork's two doors you choose between with STRIKE
     if (G.mode === 'run') {
-      const ex = G.room.exit ? G.room.exit.col * TILE + 20 : ROOM_W - 30;
-      if (G.room.cleared) drawExitDoor(ctx, ex);
-      else { ctx.fillStyle = 'rgba(20,14,12,.85)'; ctx.fillRect(ex - 18, GROUND - 108, 36, 108); }
+      const room = G.room, pp = G.player;
+      if (room.cleared) {
+        for (const d of roomDoors(room)) {
+          drawExitDoor(ctx, d.x);
+          if (d.label) {
+            const near = pp && Math.abs(pp.x - d.x) < 60;
+            drawPlate(ctx, d.label + (near ? ' \u00b7 STRIKE' : ''), d.x, GROUND - 128, 'rgba(20,14,11,.94)', '#ffe6c4', 'rgba(255,196,120,.55)', '700 10px ui-sans-serif,system-ui,sans-serif');
+          }
+        }
+      } else {
+        const ex = room.exit ? room.exit.col * TILE + 20 : ROOM_W - 30;
+        ctx.fillStyle = 'rgba(20,14,12,.85)'; ctx.fillRect(ex - 18, GROUND - 108, 36, 108);
+      }
     }
     // chest
     if (G.room.chest && !G.room.chestOpen) drawChest(ctx, G.room.chest.col * TILE + 20);
@@ -2149,14 +2264,17 @@
     }
   };
   // an enemy posed for a portrait canvas (feet at the bottom, transparent background) — same shapes as in play
-  const ENEMY_BOX = { scrap: { cx: 3, w: 34, h: 54 }, spitter: { cx: 4, w: 42, h: 44 }, hound: { cx: 2, w: 48, h: 40 }, ironbound: { cx: 3, w: 66, h: 94 } };
+  const ENEMY_BOX = { scrap: { cx: 3, w: 34, h: 54 }, spitter: { cx: 4, w: 42, h: 44 }, hound: { cx: 2, w: 48, h: 40 }, ironbound: { cx: 3, w: 66, h: 94 },
+    scald: { cx: 5, w: 48, h: 52 }, brute: { cx: 2, w: 54, h: 76 }, slagheart: { cx: 2, w: 80, h: 100 } };
+  // per-type accent colour (glow + rims), shared by the game and the station portraits
+  const ACCENT = { scrap: '255,233,192', spitter: '182,255,106', hound: '255,106,58', ironbound: '255,154,58', scald: '255,196,90', brute: '255,120,96', slagheart: '255,150,70' };
   G.portrait = function (type, canvas, opts) {
     opts = opts || {};
     const box = ENEMY_BOX[type]; if (!box) return;
     const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
     const s = Math.min((w * 0.78) / box.w, (h * 0.82) / box.h);
-    const accRGB = ({ scrap: '255,233,192', spitter: '182,255,106', hound: '255,106,58', ironbound: '255,154,58' })[type];
+    const accRGB = ACCENT[type] || '255,206,140';
     if (opts.glow !== false) {
       const gy = h * 0.5, gr = Math.max(w, h) * 0.55;
       const g0 = ctx.createRadialGradient(w / 2, gy, 2, w / 2, gy, gr);
@@ -2629,6 +2747,104 @@
       ctx.fillStyle = '#2a3c4c'; ctx.fillRect(-4, 36, 28, 14);
       ctx.fillStyle = 'rgba(255,150,70,.35)'; ctx.fillRect(-4, 36, 28, 2);
       ctx.restore();
+    } else if (type === 'scald') {
+      // the tar cistern: swells as it gathers its lob, lurches forward to loose it
+      let sx = 1, sy = 1, rot = 0;
+      if (wind) { sx = 1 + 0.10 * k; sy = 1 + 0.14 * k; rot = -0.08 * k; }
+      else if (blow) { sx = 1.08; sy = 0.94; rot = 0.12; }
+      else if (rec) { sx = 0.97; sy = 1.02; rot = -0.03; }
+      else if (stag) { sx = 1.12; sy = 0.88; rot = 0.1; }
+      else if (broken) { sx = 1.15; sy = 0.78; }
+      ctx.rotate(rot); ctx.scale(sx, sy);
+      ctx.fillStyle = body;
+      ctx.fillRect(-11, -14, 6, 14); ctx.fillRect(5, -14, 6, 14);                           // scalded legs
+      ctx.fillStyle = body2;
+      ctx.beginPath(); ctx.ellipse(0, -24, 17, 16, 0, 0, 6.3); ctx.fill();                   // cistern belly
+      ctx.fillStyle = body;
+      ctx.beginPath(); ctx.ellipse(-2, -40, 10, 5, 0, 0, 6.3); ctx.fill();                   // lid
+      ctx.strokeStyle = 'rgba(255,196,90,.8)'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, -24, 17, 16, 0, -2.5, -0.7); ctx.stroke();             // hot rim
+      ctx.fillStyle = body; ctx.beginPath(); ctx.moveTo(9, -34); ctx.lineTo(24, -30); ctx.lineTo(23, -22); ctx.lineTo(10, -22); ctx.closePath(); ctx.fill(); // spout
+      const glow = flash ? 1 : (wind ? 0.6 + 0.4 * Math.sin(G.t * 28) : blow ? 1.25 : rec ? 0.3 : 0.55);
+      const gg = ctx.createRadialGradient(22, -27, 1, 22, -27, 14);
+      gg.addColorStop(0, 'rgba(255,236,170,' + Math.min(1, 0.95 * glow) + ')'); gg.addColorStop(0.45, 'rgba(255,170,70,' + (0.5 * glow) + ')'); gg.addColorStop(1, 'rgba(255,140,50,0)');
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(22, -27, 14, 0, 6.3); ctx.fill();
+      ctx.fillStyle = 'rgba(255,176,96,.5)';
+      ctx.fillRect(-6, -14, 2.4, 6 + (wind ? 4 * k : 0)); ctx.fillRect(2, -13, 2, 5);         // drips
+    } else if (type === 'brute') {
+      // the vat brute: a barrel of a body with two iron fists — raises them to crush, stamps for quake
+      let rot = 0, px = 0, sy = 1, sx = 1, arm = -0.3, arm2 = 0.2;
+      const quake = hint === 'quake';
+      if (wind) {
+        if (quake) { sy = 1 + 0.06 * k; sx = 1 - 0.04 * k; arm = 0.5; arm2 = -0.5; }
+        else { rot = -0.12 * k; sy = 1 - 0.05 * k; arm = -0.3 - 1.3 * k; arm2 = 0.2 - 1.1 * k; }
+      } else if (blow) {
+        if (quake) { sy = 0.86; sx = 1.12; px = 2; arm = 0.9; arm2 = -0.9; }
+        else { rot = 0.18; px = 4; sy = 0.94; arm = 1.1; arm2 = 1.2; }
+      } else if (rec) { rot = 0.06; arm = 0.4; arm2 = 0.5; }
+      else if (stag) { rot = -0.16; px = -3; arm = 0.1; arm2 = 0; }
+      else if (broken) { sy = 0.76; sx = 1.1; rot = 0.06; arm = 1.1; arm2 = -0.9; }
+      ctx.translate(px, 0); ctx.rotate(rot); ctx.scale(sx, sy);
+      ctx.fillStyle = body;
+      ctx.fillRect(-16, -22, 13, 22); ctx.fillRect(4, -22, 13, 22);
+      ctx.fillStyle = body2;
+      ctx.beginPath(); ctx.moveTo(-21, -20); ctx.lineTo(21, -20); ctx.lineTo(18, -54); ctx.lineTo(-18, -54); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(150,190,210,.14)'; ctx.fillRect(-18, -53, 34, 2.4);
+      for (const s of [0, 1]) {
+        ctx.save(); ctx.translate(s ? 17 : -17, -50); ctx.rotate(s ? arm2 : arm);
+        ctx.fillStyle = body; ctx.fillRect(-6, 0, 12, 30);
+        ctx.fillStyle = '#2a3c4c'; ctx.fillRect(-8, 26, 16, 11);
+        ctx.fillStyle = 'rgba(255,130,80,.4)'; ctx.fillRect(-8, 26, 16, 2);
+        ctx.restore();
+      }
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(2, -60, 8.4, 0, 6.3); ctx.fill();
+      ctx.strokeStyle = 'rgba(228,244,255,.65)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(2, -60, 8.4, -2.5, -0.7); ctx.stroke();
+      const cg = ctx.createRadialGradient(2, -38, 2, 2, -38, 20);
+      cg.addColorStop(0, 'rgba(255,180,110,' + (wind ? 0.95 : 0.7) + ')'); cg.addColorStop(0.5, 'rgba(255,120,70,.4)'); cg.addColorStop(1, 'rgba(255,110,60,0)');
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(2, -38, 20, 0, 6.3); ctx.fill();
+      ctx.fillStyle = 'rgba(255,236,200,.95)'; ctx.fillRect(-3, -62, 4, 2.6); ctx.fillRect(4, -62, 3.2, 2.6);
+    } else if (type === 'slagheart') {
+      // the Vats' boss: a furnace bolted into a vat, furnace mouth in the belly, two great arms
+      let rot = 0, px = 0, sy = 1, sx = 1, arm = -0.2, arm2 = 0.2, mouth = 0.5;
+      if (wind) {
+        if (hint === 'charge') { rot = 0.08 * k; sy = 1 - 0.07 * k; sx = 1 + 0.05 * k; arm = 0.4 * k; arm2 = -0.4 * k; }
+        else if (hint === 'volley') { mouth = 0.55 + 0.45 * Math.abs(Math.sin(G.t * 30)); sx = 1 + 0.03 * k; sy = 1 + 0.03 * k; arm = -0.2 - 0.5 * k; arm2 = 0.2 + 0.5 * k; }
+        else if (hint === 'sweep') { rot = -0.1 * k; arm = -0.2 - 1.2 * k; arm2 = 0.2 + 0.4 * k; mouth = 0.8; }
+        else { rot = -0.06 * k; sy = 1 - 0.04 * k; arm = -0.2 - 1.5 * k; arm2 = 0.2 - 1.5 * k; }
+      } else if (blow) {
+        if (hint === 'charge') { rot = 0.16; px = 4; sx = 1.06; sy = 0.95; arm = 0.5; arm2 = -0.5; }
+        else if (hint === 'volley') { mouth = 1.3; rot = -0.04; }
+        else if (hint === 'sweep') { rot = 0.14; px = 3; arm = 1.15; arm2 = 0.3; }
+        else { rot = 0.12; px = 3; sy = 0.95; arm = 1.05; arm2 = 1.05; }
+      } else if (rec) { rot = 0.04; arm = 0.4; arm2 = 0.3; mouth = 0.6; }
+      else if (stag) { rot = -0.05; px = -2; }
+      else if (broken) { sy = 0.76; sx = 1.08; rot = 0.05; arm = 1.2; arm2 = -0.9; mouth = 0.15; }
+      ctx.translate(px, 0); ctx.rotate(rot); ctx.scale(sx, sy);
+      ctx.fillStyle = body;
+      ctx.beginPath(); ctx.moveTo(-30, -22); ctx.lineTo(30, -22); ctx.lineTo(24, -4); ctx.lineTo(-24, -4); ctx.closePath(); ctx.fill();  // the vat
+      ctx.fillStyle = 'rgba(255,150,70,.35)'; ctx.fillRect(-24, -8, 48, 2.6);
+      ctx.fillStyle = body2;
+      ctx.beginPath(); ctx.moveTo(-26, -20); ctx.lineTo(26, -20); ctx.lineTo(20, -58); ctx.lineTo(-20, -58); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(150,190,210,.14)'; ctx.fillRect(-20, -57, 38, 2.6);
+      ctx.strokeStyle = '#33485a'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(-18, -54); ctx.lineTo(-26, -76); ctx.lineTo(-20, -88); ctx.moveTo(18, -54); ctx.lineTo(26, -76); ctx.lineTo(20, -88); ctx.stroke();
+      const mg = ctx.createRadialGradient(2, -38, 2, 2, -38, 30);
+      mg.addColorStop(0, 'rgba(255,244,214,' + Math.min(1, 0.95 * mouth) + ')');
+      mg.addColorStop(0.35, 'rgba(255,150,60,' + (0.6 * mouth) + ')'); mg.addColorStop(1, 'rgba(255,110,40,0)');
+      ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(2, -38, 30, 0, 6.3); ctx.fill();
+      ctx.fillStyle = 'rgba(12,16,20,.85)';
+      for (let i = -1; i <= 1; i++) ctx.fillRect(-12 + i * 10, -50, 4, 24);
+      ctx.fillStyle = body; ctx.beginPath(); ctx.moveTo(-17, -56); ctx.lineTo(17, -56); ctx.lineTo(11, -86); ctx.lineTo(-11, -86); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(228,244,255,.6)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, -82, 14, -2.5, -0.6); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,236,200,.95)'; ctx.fillRect(-8, -76, 6, 3.4); ctx.fillRect(3, -76, 6, 3.4);
+      ctx.fillStyle = 'rgba(255,160,80,.35)'; ctx.beginPath(); ctx.arc(0, -74, 16, 0, 6.3); ctx.fill();
+      for (const s of [0, 1]) {
+        ctx.save(); ctx.translate(s ? 21 : -21, -50); ctx.rotate(s ? arm2 : arm);
+        ctx.fillStyle = body; ctx.fillRect(-7, 0, 14, 40);
+        ctx.fillStyle = '#2a3c4c'; ctx.fillRect(-12, 36, 24, 16);
+        ctx.fillStyle = 'rgba(255,150,70,.4)'; ctx.fillRect(-12, 36, 24, 2.6);
+        ctx.restore();
+      }
     } else {
       const d = (D.enemies && D.enemies[type]) || { w: 30, h: 40 };
       ctx.fillStyle = body; ctx.fillRect(-d.w / 2, -d.h, d.w, d.h);
@@ -2648,7 +2864,7 @@
     const flash = e.flash > 0;
     const bob = (e.state === 'chase' || e.state === 'recover') ? Math.sin(G.t * 6 + e.id) * 1.1 : 0;
     // per-type accent colour
-    const accRGB = ({ scrap: '255,233,192', spitter: '182,255,106', hound: '255,106,58', ironbound: '255,154,58' })[e.type] || '255,206,140';
+    const accRGB = ACCENT[e.type] || '255,206,140';
     if (!dying) {
       const gr = e.h * 1.25 + 20, gy = y - e.h * 0.55;
       const g0 = ctx.createRadialGradient(x, gy, 4, x, gy, gr);

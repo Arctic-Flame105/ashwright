@@ -9,7 +9,7 @@
 
   const el = {};
   function cache() {
-    ['cv', 'hud', 'hpfill', 'hptext', 'hud-status', 'hud-room', 'hud-time', 'hud-cinders', 'hud-sparks', 'btnMenu', 'hud-bp', 'hud-bp-name',
+    ['cv', 'hud', 'hpfill', 'hptext', 'hud-status', 'hud-room', 'hud-time', 'hud-cinders', 'hud-sparks', 'btnMenu', 'hud-bp', 'hud-bp-name', 'bossbar', 'bossname', 'bossfill',
       'forgehint', 'touch', 'stickzone', 'stick', 'sticknub', 'btnAttack', 'btnRoll', 'btnSkill', 'skillLabel', 'skillcd',
       'sheet', 'sheetBody', 'toast', 'rotate', 'title', 't-go'].forEach(id => { el[id] = document.getElementById(id); });
   }
@@ -269,6 +269,10 @@
   // ---------------------------------------------------------------- The Lift: a cage control panel
   function sheetLift() {
     const m = G.meta;
+    const strata = D.strata || [];
+    const reach = Math.min(strata.length || 1, Math.max(1, m.depth || 1));
+    const pickD = Math.min(reach, Math.max(1, (m.flags && m.flags.startStratum) || 1));
+    const startName = strata[pickD - 1] ? (strata[pickD - 1].short || strata[pickD - 1].name) : 'Slagfields';
     const unlocked = G.unlockedGear();
     const ws = unlocked.filter(g => g.kind === 'weapon');
     const ss = unlocked.filter(g => g.kind === 'skill');
@@ -297,7 +301,7 @@
     let h = '<div class="stage lift">' +
       '<div class="lift-strip"></div>' +
       '<div class="lift-top">' +
-        '<div class="lift-plate"><b>The Lift</b><em>Slagfields descent</em></div>' +
+        '<div class="lift-plate"><b>The Lift</b><em>' + esc(startName) + ' descent</em></div>' +
         '<div class="lift-meters">' +
           '<div class="odo"><span>Runs</span><b>' + pad2(m.runs) + '</b></div>' +
           '<div class="odo"><span>Best</span><b>' + (m.bestTime == null ? '--:--' : U.fmtTime(m.bestTime)) + '</b></div>' +
@@ -306,7 +310,7 @@
         '</div>' +
       '</div>' +
       '<div class="lift-shaft" style="grid-template-columns:repeat(' + lamps.length + ',1fr)">' + lampHtml + '</div>' +
-      '<div class="lift-etch">Rooms 2&ndash;' + (rooms - 1) + ' hide the fights &mdash; one of them the Ironbound. The Threshold hands up one mask; only what reaches the Ashwalk banks.</div>' +
+      depthRow(m) +
       heatRow(m) +
       '<div class="hooks">' +
         '<div class="hrow"><span class="hlbl">Weapon in hand</span><div class="hscroll">' + (ws.length > 1 ? ws.map((g, i) => hook('weapon', g, i, 'data-startw')).join('') : sole('weapon', curW)) + '</div></div>' +
@@ -320,8 +324,27 @@
     const stepHeat = d => { const m2 = G.meta, v = Math.min(m2.heatMax || 0, Math.max(0, (m2.heat || 0) + d)); if (v !== m2.heat) { m2.heat = v; G.saveSoon(); AW.sfx('ui'); sheetLift(); } };
     on('#h-down', () => stepHeat(-1)); on('#h-up', () => stepHeat(1));
     onAll('[data-heat]', (e, n) => { const v = +n.getAttribute('data-heat'); if (v >= 0 && v <= (G.meta.heatMax || 0)) { G.meta.heat = v; G.saveSoon(); AW.sfx('ui'); sheetLift(); } });
+    onAll('[data-depth]', (e, n) => { const v = +n.getAttribute('data-depth'); if (v >= 1 && v <= (G.meta.depth || 1)) { G.meta.flags.startStratum = v; G.saveSoon(); AW.sfx('ui'); sheetLift(); } });
     on('#s-descend', () => { closeSheet(true); G.descend(); });
     on('#s-back', () => closeSheet());
+  }
+
+  // 0.3 Depth: which stratum the Lift drops into. Strata deeper than meta.depth read as chained (no numbers anywhere)
+  function depthRow(m) {
+    const S = D.strata || [];
+    if (S.length < 2) return '';
+    const reach = Math.min(S.length, Math.max(1, m.depth || 1));
+    const sel = Math.min(reach, Math.max(1, (m.flags && m.flags.startStratum) || 1));
+    let picks = '';
+    S.forEach((s, i) => {
+      const open = i < reach;
+      picks += open
+        ? '<button class="dpick' + (i + 1 === sel ? ' on' : '') + '" data-depth="' + (i + 1) + '">' + esc(s.short || s.name) + '</button>'
+        : '<span class="dpick locked" aria-label="sealed">chained</span>';
+    });
+    const note = reach === 1 ? 'One floor down; a fork picks the way.' : (sel === 1 ? 'A fork picks the way &middot; the Lift can go deeper.' : 'A fork picks the way.');
+    return '<div class="heatrow depthrow"><span class="hlbl">Depth</span><div class="dpicks">' + picks + '</div>' +
+      (note ? '<span class="heatnote">' + note + '</span>' : '') + '</div>';
   }
 
   // 0.2 Heat: the difficulty you choose to carry down (pips up to what a Coal has opened)
@@ -336,8 +359,8 @@
     if (sel > 0) {
       parts.push('+' + Math.round(D.HEAT.dmg * sel * 100) + '% enemy damage');
       if (D.HEAT.cinder[sel] > 1) parts.push('cinders \u00d7' + D.HEAT.cinder[sel]);
-      // (the Threshold mends 12% less per level is wired in enterAshwalk, but a run only meets the Threshold at
-      // full health today — restore this line when stratum 2 adds a mid-run Threshold, 0.3)
+      // 0.3: the mid-run Ashwalk mends here, so Heat's mend cost is finally felt
+      parts.push('Ashwalks mend ' + Math.round(D.HEAT.mend * sel * 100) + '% less');
     }
     const note = parts.length ? parts.join(' &middot; ') : (unlocked === 0 ? 'Clear it cold first &mdash; beat the Ironbound at your highest Heat to win a Coal for the next tier.' : 'No Heat: the Slagfields at their own temperature.');
     return '<div class="heatrow"><span class="hlbl">Heat</span><div class="hpips">' + pips + '</div>' +
@@ -447,7 +470,7 @@
         else hits += '<div class="ink-hit unk"><i>? ? ?</i><span>not yet seen</span></div>';
       }
       page = '<canvas class="page-pic" data-enemy="' + ledgerSel + '" data-glowa="0.34" width="480" height="300"></canvas>' +
-        '<div class="ink-name">' + esc(def.name) + (def.elite ? ' <em>elite</em>' : '') + '</div>' +
+        '<div class="ink-name">' + esc(def.name) + (def.boss ? ' <em>boss</em>' : def.elite ? ' <em>elite</em>' : '') + '</div>' +
         '<div class="ink-meta">killed ' + (L.killed || 0) + ' &middot; put you out ' + (L.deaths || 0) + ' time' + ((L.deaths || 0) === 1 ? '' : 's') + ' &middot; drilled ' + (L.drills || 0) + '\u00d7</div>' +
         '<div class="ink-lore">' + esc(def.lore) + '</div>' + hits;
     } else {
@@ -715,9 +738,12 @@
         if (lastHud.c !== c) { lastHud.c = c; el['hud-cinders'].innerHTML = 'Cinders <b>' + c + '</b>'; }
         const sp = String(run.sparks || 0);
         if (lastHud.sp !== sp) { lastHud.sp = sp; el['hud-sparks'].innerHTML = 'Sparks <b>' + sp + '</b>'; }
+        const sdef = (D.strata && D.strata.length) ? D.strata[Math.max(0, Math.min(D.strata.length - 1, run.depth || 0))] : null;
+        const sname = sdef ? sdef.name : 'THE SLAGFIELDS';
+        const colNo = (G.room && G.room.col != null) ? G.room.col + 1 : run.roomIdx + 1;
         const room = G.mode === 'quench' ? ('THE QUENCH &middot; ' + D.enemies[G.quenchId].name.toUpperCase())
           : G.mode === 'ash' ? ((G.ash && G.ash.phase === 'exit') ? 'THE ASHWALK' : 'THE THRESHOLD')
-          : D.stratum + ' &middot; ROOM ' + Math.min(run.roomIdx + 1, run.rooms ? run.rooms.length : 1) + '/' + (run.rooms ? run.rooms.length : 1);
+          : sname + ' &middot; ROOM ' + Math.min(colNo, run.roomTotal || (D.ROOM_COUNT || 6)) + '/' + (run.roomTotal || (D.ROOM_COUNT || 6));
         if (lastHud.room !== room) { lastHud.room = room; el['hud-room'].innerHTML = room; }
         const tm = G.mode === 'quench' ? 'PRACTICE' : U.fmtTime(run.t || 0);
         if (lastHud.tm !== tm) { lastHud.tm = tm; el['hud-time'].textContent = tm; }
@@ -757,6 +783,19 @@
         }
         // keep weapon label fresh after swaps
         if (el.weaponBtn) { const wl = weaponLabel(run); if (lastHud.wl !== wl) { lastHud.wl = wl; el.weaponBtn.textContent = wl; } }
+      }
+    }
+    // 0.3 C4: the boss bar, a DOM pill under the HUD row (name + hp)
+    if (el.bossbar) {
+      const boss = (G.mode === 'run' || G.mode === 'dying') ? G.enemies.find(e => e.def && e.def.boss && e.state !== 'dead' && e.hp > 0) : null;
+      const show = !!boss;
+      if (lastHud.bossShow !== show) { lastHud.bossShow = show; el.bossbar.classList.toggle('hide', !show); }
+      if (boss) {
+        const nm = boss.def.name.toUpperCase();
+        if (lastHud.bossName !== nm) { lastHud.bossName = nm; el.bossname.textContent = nm; }
+        const bpct = Math.max(0, Math.min(100, (boss.hp / boss.maxhp) * 100));
+        const bq = Math.round(bpct * 10) / 10;
+        if (lastHud.bossHp !== bq) { lastHud.bossHp = bq; el.bossfill.style.width = bq + '%'; }
       }
     }
   }

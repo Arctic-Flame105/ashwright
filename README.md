@@ -2,20 +2,25 @@
 
 A die–learn–repeat action roguelite for the browser (touch-first). You are an ember wearing a hull of scrap; when it breaks you drift home to the forge, and whatever you smelted into the ledger stays there.
 
-**Slice 0.1** — one stratum (The Slagfields), one elite, the full meta loop, the "in-between" suite, and a content base of 8 weapons / 6 skills / 13 masks / 22 blueprints. No build step, no dependencies, no assets: open `index.html` or serve the folder.
+**Build 0.3** — two strata (The Slagfields then The Cinder Vats) with the Lift descending only as deep as you have been, route forks you pick with two doors, a mid-run Ashwalk, a boss (The Slagheart), the full meta loop, and a content base of 8 weapons / 6 skills / 13 masks / 22 blueprints. No build step, no dependencies, no assets: open `index.html` or serve the folder.
 
 **Pick the project up cold?** Read `PLAN.md` — current state, repo map, how to add content, and the ordered roadmap.
 
 ## The loop
 
 ```
-Forge (walk around: Lift, Anvil, Ledger, Quench, Ember-Sight; wall rack = what you keep, coal heap = cinders banked)
-  → Lift → Descend → the lift drops → Ashwalk "The Threshold" (walkable: heal, take one of three Masks off its plinth, walk out the right door)
-  → The Slagfields: 6 assembled rooms (start, combat ×3, elite, exit) with urns / shrines / spikes / a chest
-  → Ashwalk "The Ashwalk" (walkable: walk home with cinders banked, deliver the carried blueprint,
-       open the Swift vault (under 2:30) and the Unbroken vault (no hits) by walking into them —
-       each spills a 1-of-3 gear choice on the floor; Whetstone: STRIKE to temper with sparks;
-       the right door returns to the Forge)
+Forge (walk around: Lift, Anvil, Ledger, Quench, Kiln, Ember-Sight; wall rack = what you keep, coal heap = cinders banked)
+  → Lift (pick the Depth the Lift has reached, Heat, weapon + skill) → Descend → the lift drops
+  → Ashwalk "The Threshold" (walkable: mend, take one of three Masks off its plinth, walk out the right door)
+  → a stratum of 6 rooms picked column by column (start, fork, elite or open way, fork, chest or open way,
+       exit — or the boss arena in the deepest stratum) with urns / shrines / spikes / chests
+       forks: two doors, stand at one and STRIKE (each plate says what it promises)
+  → a non-final stratum ends at the mid-run Ashwalk (mends, one more Mask if you wear fewer than three,
+       right door goes down a stratum) — nothing banks there
+  → the final stratum ends at the boss, then Ashwalk "The Ashwalk" (walkable: walk home with cinders banked,
+       deliver the carried blueprint, open the Swift vault (under 2:30) and the Unbroken vault (no hits)
+       by walking into them — each spills a 1-of-3 gear choice on the floor; Whetstone: STRIKE to temper
+       with sparks; the right door returns to the Forge)
   → Return to the Forge; the anvil holds your papers — lay one on it and STRIKE ×3 to smelt it onto the rack
   (or die anywhere → ember goes home → recap → "Drill it in the Quench")
 ```
@@ -62,6 +67,9 @@ Every enemy telegraphs with the same language, so learning one teaches you all:
 | Slagspitter | Spit (2 orbs) | keeps its distance |
 | Cinder Hound | Lunge | pauses, then crosses the lane |
 | The Ironbound (elite) | Slam (ring, 122px), Double Cleave, Charge | poise — cannot be staggered; drops a guaranteed blueprint + 4 cinders |
+| Tarspitter (Vats) | Scald Lob (1 heavy orb) | keeps further back, lobs slower and harder |
+| Vat Brute (Vats) | Crusher, Quake (ring, 108px) | poise; the Vats' elite is a Brute or an Ironbound |
+| The Slagheart (boss, Vats) | Sluice Slam (ring 152px), Scald Volley (3 orbs), Boil Rush, Wide Sweep | poise; three phases by hp (wind-ups and cooldowns tighten), always leaves a blueprint + a Coal; drops the boss bar |
 
 ### Build layer (0.1)
 
@@ -96,7 +104,8 @@ Landscape only; portrait shows a "turn your phone sideways" card.
 
 ### Editing content
 
-- **Rooms**: ASCII rows in `js/data.js` (`tiles`). `#` solid, `=` one-way platform, `p` player start, `e` enemy anchor, `E` elite anchor, `c` chest, `x` exit, `o` breakable urn (drops cinders/a spark), `s` warm shrine (touch it for one boon of two), `^` floor spikes (8 damage). 32 cols × 10 rows, rows 8–9 are ground. Keep the 10-row / 32-wide shape; `padEnd` fills trailing dots. Rooms are 1280 px wide against a ~600–740 px view, so the camera can keep the player centred. The Ashwalk rooms (threshold/exit) are built in code (`ashGrid` in `game.js`), not from tiles.
+- **Rooms**: ASCII rows in `js/data.js` (`tiles`), each tagged with its `stratum` (`slag` by default, `vats` for The Cinder Vats). `#` solid, `=` one-way platform, `p` player start, `e` enemy anchor, `E` elite anchor, `B` boss anchor, `c` chest, `x` exit, `v`/`u` the two doors of a fork (stand at one and press STRIKE), `o` breakable urn (drops cinders/a spark), `s` warm shrine (touch it for one boon of two), `^` floor spikes (8 damage). 32 cols × 10 rows, rows 8–9 are ground. Keep the 10-row / 32-wide shape; `padEnd` fills trailing dots. Rooms are 1280 px wide against a ~600–740 px view, so the camera can keep the player centred. The Ashwalk rooms (threshold / mid-run / exit) are built in code (`ashGrid` in `game.js`), not from tiles. A stratum's rooms are laid out by `gen.planCols` as `[start] [fork] [elite|combat] [fork] [chest|combat] [exit|boss]` (one room per column whatever the choice), and `D.strata` holds each stratum's name, enemy pool, elites and boss.
+- **Strata**: `D.strata` in `js/data.js`; `meta.depth` is how deep the Lift may go. Add a third stratum = one more entry + its tiles.
 - **Numbers**: enemy HP/speeds/damage live in `js/data.js` → `enemies`. Cinder/spark drop rates are per enemy. Vault pay and the Swift bell are `VAULT_CINDERS` and `SWIFT_BELL`.
 - **Save**: `localStorage['ashwright_save_v1']`. Menu → Reset all progress wipes it.
 
@@ -111,7 +120,7 @@ Landscape only; portrait shows a "turn your phone sideways" card.
 ## Roadmap after 0.1
 
 1. **0.2 — Hull-swap + Kiln + Heat (built 2026-12-26).** An elite in its last 15% HP drops to one knee: hold STRIKE to abandon the ember hull and wear the Ironbound's (heavy slam + lunging charge) for the rest of the run. The Kiln is the forge fire itself — it opens after the first Ironbound kill and cinders raise the odds offered gear comes out tempered. Heat 0–5 is chosen at the Lift; beating the Ironbound at your highest Heat wins a Coal for the next tier (harder hits, more cinders, a weaker Threshold mend).
-2. **0.3 — A second stratum and a real boss**, route branches on a fixed world graph, the Lift descending only as deep as you have been.
+2. **0.3 — A second stratum and a real boss (built 2026-12-26).** The Slagfields then The Cinder Vats, route forks (two doors chosen with STRIKE), the mid-run Ashwalk, The Slagheart boss, and the Lift descending only as deep as you have been.
 3. **0.4 — Runes**: permanent traversal gates (cracked walls, a lift hook) that open branch rooms, plus the Map Table.
 4. Tuning passes on the 0.1 combat feel before any new content: it is the thing worth being precious about.
 

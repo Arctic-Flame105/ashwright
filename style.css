@@ -414,6 +414,21 @@ canvas#cv{position:absolute;inset:0 var(--sar,0px) 0 var(--sal,0px);width:calc(1
 .heatb{padding:3px 9px;min-width:28px;line-height:1.2;}
 .heatb[disabled]{opacity:.35;}
 .heatnote{font-size:10.5px;color:#a9c2d2;letter-spacing:.03em;}
+/* ---------- Depth row (Lift, 0.3) ---------- */
+.depthrow{margin:4px 0 2px;padding:4px 10px;}
+.dpicks{display:flex;gap:6px;flex-wrap:wrap;}
+.dpick{padding:2px 9px;border-radius:6px;border:1px solid #3b5366;background:rgba(8,16,22,.8);color:#bcd4e2;
+  font:inherit;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;}
+.dpick.on{background:linear-gradient(180deg,#ffd58a,#ff7a22);border-color:#ffcf8a;color:#1a0f09;font-weight:700;box-shadow:0 0 10px rgba(255,130,40,.55);}
+.dpick.locked{opacity:.34;cursor:default;background:repeating-linear-gradient(45deg,#1a2a36,#1a2a36 3px,#0d161d 3px,#0d161d 6px);
+  text-decoration:line-through;text-decoration-color:rgba(160,190,210,.6);}
+/* ---------- Boss bar (0.3 C4): a pill under the HUD row ---------- */
+#bossbar{position:absolute;left:50%;top:calc(var(--sat) + 88px);transform:translateX(-50%);
+  display:flex;flex-direction:column;align-items:center;gap:3px;pointer-events:none !important;}
+#bossname{font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:#ffd9b0;
+  background:rgba(21,10,8,.86);border:1px solid #5a2a16;border-radius:999px;padding:3px 12px;}
+#bosstrack{width:270px;height:9px;border-radius:5px;background:#2a1510;border:1px solid #5a2a16;overflow:hidden;}
+#bossfill{height:100%;width:100%;background:linear-gradient(90deg,#b3301a,#ff8a2a,#ffd27a);border-radius:5px;transition:width .15s linear;}
 /* ---------- The Kiln (stage) ---------- */
 .stage.kiln{color:#f6ddc2;border:1px solid #5a2c14;background:
   radial-gradient(ellipse 80% 90% at 78% 110%,rgba(255,120,40,.42),rgba(255,90,20,0) 62%),
